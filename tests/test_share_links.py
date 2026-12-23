@@ -93,6 +93,17 @@ class ShareLinkTests(unittest.TestCase):
         self.assertEqual(preview["bestGroup"], [])
         self.assertEqual(len(preview["layout"]["seats"]), 2)
 
+    def test_a_seat_map_without_totals_counts_its_seats(self):
+        self.seats[0]["status"] = "R"
+        raw_map = seat_map(self.seats)
+        del raw_map["totalAvailableSeatCount"], raw_map["totalSeatCount"]
+        with patch.object(application.seat_map, "uncached", return_value=raw_map):
+            response = self.client.get(f"/api/shared-showtime/{token_for(urlencode(self.details))}")
+        self.assertEqual(response.status_code, 200)
+        preview = response.json()["matches"][0]["seatMap"]
+        self.assertEqual(preview["availableSeatCount"], 1)
+        self.assertEqual(preview["totalSeatCount"], 2)
+
     def test_unavailable_seat_map_is_an_error_instead_of_a_match(self):
         with patch.object(application.seat_map, "uncached", side_effect=requests.Timeout()):
             response = self.client.get(f"/api/shared-showtime/{token_for(urlencode(self.details))}")

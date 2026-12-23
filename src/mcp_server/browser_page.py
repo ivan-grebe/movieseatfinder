@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from starlette.datastructures import Headers
-from starlette.responses import HTMLResponse
+from starlette.responses import HTMLResponse, Response
 
 MCP_BROWSER_PAGE = (Path(__file__).resolve().parents[1] / "templates" / "mcp.html").read_text(
     encoding="utf-8"
@@ -22,7 +22,8 @@ def _is_browser_navigation(scope):
 
 
 class BrowserPageMiddleware:
-    """Answer browser visits with the MCP info page; pass everything else to the MCP app."""
+    """Answer browser visits with the MCP info page and refuse other GETs, which would open a
+    stream this server never writes to; pass everything else to the MCP app."""
 
     def __init__(self, app):
         self.app = app
@@ -42,5 +43,8 @@ class BrowserPageMiddleware:
                 },
             )
             await response(scope, receive, send)
+            return
+        if scope["method"] == "GET":
+            await Response(status_code=405, headers={"Allow": "POST"})(scope, receive, send)
             return
         await self.app(scope, receive, send)
