@@ -22,8 +22,7 @@ def _is_browser_navigation(scope):
 
 
 class BrowserPageMiddleware:
-    """Answer browser visits with the MCP info page and refuse other GETs, which would open a
-    stream this server never writes to; pass everything else to the MCP app."""
+    """Answer browser visits with the MCP info page, refuse other GETs, and pass on the rest."""
 
     def __init__(self, app):
         self.app = app

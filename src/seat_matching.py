@@ -170,7 +170,6 @@ def seat_map_preview(data, blocks, min_adjacent, selected_cells):
     """`blocks` are the seat map's `adjacent_blocks` for this search."""
     seats = data["seats"]
     matching_groups = ranked_adjacent_groups(seats, blocks, min_adjacent, selected_cells)
-    # Fandango sometimes leaves its totals out of an otherwise complete map.
     available_count = sum(seat["status"] == "A" for seat in seats)
     return {
         "availableSeatCount": data.get("totalAvailableSeatCount", available_count),

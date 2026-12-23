@@ -282,8 +282,7 @@ movie_seat_mcp = MCPServer(
     website_url="https://movieseatfinder.com",
     version="0.7.0",
 )
-# This server never sends change notifications, but the SDK advertises them by default. Clients
-# then hold an idle stream open until Vercel's function timeout kills it.
+# Otherwise clients hold an idle notification stream open until the function times out.
 del movie_seat_mcp._lowlevel_server._request_handlers["subscriptions/listen"]
 
 ZipCode = Annotated[str, Field(pattern=r"^\d{5}$", description="Five-digit US ZIP code")]

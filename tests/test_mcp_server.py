@@ -173,7 +173,6 @@ class McpProtocolTests(unittest.TestCase):
         discovery = self.modern_request("server/discover", {}).json()["result"]
         self.assertFalse(discovery["capabilities"]["tools"]["listChanged"])
 
-        # Checked after discovery, since a served subscription would never finish responding.
         response = self.modern_request(
             "subscriptions/listen", {"notifications": {"toolsListChanged": True}}
         )
