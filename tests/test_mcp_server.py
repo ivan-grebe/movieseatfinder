@@ -148,6 +148,41 @@ class McpProtocolTests(unittest.TestCase):
             {"get_location_and_movie_info", "find_movie_seats", "show_movie_seat_map"},
         )
 
+    def modern_request(self, method, params):
+        meta = {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+        return self.client.post(
+            "/mcp",
+            headers={
+                **self.request_headers(),
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": method,
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": method,
+                "params": {**params, "_meta": meta},
+            },
+        )
+
+    def test_change_notifications_are_neither_advertised_nor_served(self):
+        discovery = self.modern_request("server/discover", {}).json()["result"]
+        self.assertFalse(discovery["capabilities"]["tools"]["listChanged"])
+
+        response = self.modern_request(
+            "subscriptions/listen", {"notifications": {"toolsListChanged": True}}
+        )
+        self.assertEqual(response.json()["error"]["code"], -32601)
+
+    def test_get_does_not_open_an_idle_stream(self):
+        response = self.client.get("/mcp", headers={"Accept": "text/event-stream"})
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(response.headers["allow"], "POST")
+
     @patch.object(server.application, "find_seat_matches", return_value=sample_search_result())
     def test_client_can_call_the_tool_and_receive_structured_ticket_options(
         self, find_seat_matches

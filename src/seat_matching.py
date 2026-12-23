@@ -168,10 +168,12 @@ def seat_map_match(data, min_adjacent, selected_cells, exclude_accessible):
 
 def seat_map_preview(data, blocks, min_adjacent, selected_cells):
     """`blocks` are the seat map's `adjacent_blocks` for this search."""
-    matching_groups = ranked_adjacent_groups(data["seats"], blocks, min_adjacent, selected_cells)
+    seats = data["seats"]
+    matching_groups = ranked_adjacent_groups(seats, blocks, min_adjacent, selected_cells)
+    available_count = sum(seat["status"] == "A" for seat in seats)
     return {
-        "availableSeatCount": data["totalAvailableSeatCount"],
-        "totalSeatCount": data["totalSeatCount"],
+        "availableSeatCount": data.get("totalAvailableSeatCount", available_count),
+        "totalSeatCount": data.get("totalSeatCount", len(seats)),
         "matchingGroups": matching_groups,
         "bestGroup": matching_groups[0] if matching_groups else [],
         "layout": normalized_seat_layout(data, blocks),

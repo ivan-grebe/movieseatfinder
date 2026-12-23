@@ -282,6 +282,8 @@ movie_seat_mcp = MCPServer(
     website_url="https://movieseatfinder.com",
     version="0.7.0",
 )
+# Otherwise clients hold an idle notification stream open until the function times out.
+del movie_seat_mcp._lowlevel_server._request_handlers["subscriptions/listen"]
 
 ZipCode = Annotated[str, Field(pattern=r"^\d{5}$", description="Five-digit US ZIP code")]
 StartDate = Annotated[date, Field(description="First date, YYYY-MM-DD; today or later")]
