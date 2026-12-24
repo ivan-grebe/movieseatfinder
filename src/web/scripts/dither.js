@@ -23,7 +23,7 @@ function drawDither() {
 
   const { data, height, width } = pixels;
   const phase = elapsed * 0.36;
-  let opacity = 0.6;
+  let opacity = 0.88;
 
   if (theme.matches) {
     opacity = 0.5;
@@ -55,6 +55,34 @@ function drawDither() {
   context.putImageData(pixels, 0, 0);
 }
 
+function paintColors() {
+  if (!pixels) {
+    return;
+  }
+
+  const { data, height, width } = pixels;
+  // Steeper ruby -> marigold split so the two ends stay distinct in both light and dark modes.
+  const [r0, g0, b0, r1, g1, b1] = theme.matches
+    ? [196, 34, 68, 236, 158, 18]
+    : [168, 18, 52, 224, 140, 0];
+
+  for (let column = 0; column < width; column += 2) {
+    const t = Math.max(0, Math.min(1, (column / width - 0.25) / 0.5));
+    const mix = t * t * (3 - 2 * t);
+    const red = Math.round(r0 + (r1 - r0) * mix);
+    const green = Math.round(g0 + (g1 - g0) * mix);
+    const blue = Math.round(b0 + (b1 - b0) * mix);
+
+    for (let row = 0; row < height; row += 2) {
+      const offset = (row * width + column) * 4;
+
+      data[offset] = red;
+      data[offset + 1] = green;
+      data[offset + 2] = blue;
+    }
+  }
+}
+
 function resizeDither() {
   canvas.width = Math.ceil(canvas.clientWidth / 2);
   canvas.height = Math.ceil(canvas.clientHeight / 2);
@@ -81,14 +109,10 @@ function resizeDither() {
       }
 
       safeZone[row * pixels.width + column] = density;
-      const offset = (row * pixels.width + column) * 4;
-
-      pixels.data[offset] = Math.round(193 + 28 * x);
-      pixels.data[offset + 1] = Math.round(65 + 84 * x);
-      pixels.data[offset + 2] = Math.round(75 - 7 * x);
     }
   }
 
+  paintColors();
   drawDither();
 }
 
@@ -133,7 +157,12 @@ const visibilityObserver = new IntersectionObserver(([entry]) => {
 
 visibilityObserver.observe(canvas);
 
-theme.addEventListener("change", drawDither);
+function syncTheme() {
+  paintColors();
+  drawDither();
+}
+
+theme.addEventListener("change", syncTheme);
 reducedMotion.addEventListener("change", syncMotion);
 document.addEventListener("visibilitychange", syncMotion);
 syncMotion();
