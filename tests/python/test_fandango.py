@@ -76,6 +76,32 @@ class SeatMapAvailabilityTests(unittest.TestCase):
             [item["showtimeHashCode"] for item in movies[0]["showtimes"]], ["reserved"]
         )
 
+    def test_normalize_movie_deduplicates_showtimes_and_flags_bad_timestamps(self):
+        dup = showtime("same", "19:00")
+        raw = movie(
+            "Both",
+            "Standard",
+            [amenity_group(["Standard"], [dup]), amenity_group(["Standard"], [dup])],
+        )
+        normalized = fandango.normalize_movie(raw)
+        self.assertEqual([item["showtimeHashCode"] for item in normalized["showtimes"]], ["same"])
+
+        bad = movie(
+            "Bad",
+            "Standard",
+            [amenity_group(["Standard"], [{**showtime("bad", "19:00"), "ticketingDate": "bad"}])],
+        )
+        with self.assertRaises(fandango.UpstreamDataError):
+            fandango.normalize_movie(bad)
+
+    def test_seat_map_url_encodes_showtime_hash(self):
+        fandango.seat_map.cache_clear()
+        with patch.object(fandango, "fandango_json", return_value={"seats": []}) as fetch:
+            fandango.seat_map("abc/def?x=1")
+        fetch.assert_called_once_with(
+            "/napi/seatMap/abc%2Fdef%3Fx%3D1", referer="https://www.fandango.com/"
+        )
+
     def fetch_seat_map_status(self, status, body=""):
         request = httpx2.Request("GET", "https://www.fandango.com/napi/seatMap/test")
         response = httpx2.Response(status, text=body, request=request)

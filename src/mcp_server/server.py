@@ -15,6 +15,7 @@ from starlette.routing import Route
 from .. import search as seat_search
 from ..location import ZIP_CODE_PATTERN
 from ..search import (
+    LOGGER,
     MAX_ADJACENT_SEATS,
     MAX_RADIUS_MILES,
     PUBLIC_SITE_URL,
@@ -27,11 +28,12 @@ from ..search import (
     TimeText,
 )
 from ..seat_matching import GRID_CELL_COUNT, GRID_SIZE
-from ..share_links import encode_share_link
+from ..share_links import MAX_TOKEN_LENGTH, encode_share_link
 from .browser_page import BrowserPageMiddleware
 from .seat_map_visual import render_seat_map_svg, render_svg_png
 
 SHARE_URL_PREFIX = f"{PUBLIC_SITE_URL}/s/"
+MAX_SHARE_URL_LENGTH = len(SHARE_URL_PREFIX) + MAX_TOKEN_LENGTH
 # Above this many movies, discovery gives each movie's theatre count instead of its theatre names.
 MOVIE_THEATRE_NAME_LIMIT = 5
 
@@ -142,12 +144,14 @@ def compact_movie_info(result, area, movie_query, format_query):
 
 
 def seat_map_url(match, search):
-    """A share link for one result: show_movie_seat_map reads it, and it opens the live map."""
+    """A compact share link for one result: show_movie_seat_map reads it, and it opens the live map.
+
+    Carries only what the seat map needs so the URL stays short for LLM tool calls and messaging
+    platforms; find_movie_seats returns ticketUrl, address, and amenities separately.
+    """
     token = encode_share_link(
         {
-            "address": match["theatre"]["address"],
             "adjacentSeats": search.adjacent_seats,
-            "amenities": match["amenities"],
             "date": match["date"],
             "excludeAccessible": int(search.exclude_accessible),
             "format": match["format"],
@@ -155,7 +159,6 @@ def seat_map_url(match, search):
             "seatGrid": search.seat_grid,
             "showtime": match["showtimeHashCode"],
             "theatre": match["theatre"]["name"],
-            "ticket": match["ticketUrl"],
             "time": match["displayTime"],
         }
     )
@@ -164,19 +167,23 @@ def seat_map_url(match, search):
 
 def search_message(result, search):
     """Say what limits these results, if anything does."""
-    if result["failedSeatMaps"]:
-        return (
-            f"Incomplete: {result['failedSeatMaps']} seat maps couldn't be checked, so a retry "
-            "may find more."
-        )
+    notes = []
+    failed = result["failedSeatMaps"]
+    if failed:
+        noun = "seat map" if failed == 1 else "seat maps"
+        notes.append(f"Incomplete: {failed} {noun} couldn't be checked, so a retry may find more.")
     if result["capped"]:
-        return (
+        notes.append(
             f"Only the first {result['checkedSeatMaps']} of {result['checkedShowtimes']} "
             "candidate showtimes were checked; narrower dates, times, radius or theatre would "
             "check the rest."
         )
-    if result["hasNextPage"]:
-        return "More matching showtimes exist; narrower dates, times or theatre would show them."
+    elif result["hasNextPage"]:
+        notes.append(
+            "More matching showtimes exist; narrower dates, times or theatre would show them."
+        )
+    if notes:
+        return " ".join(notes)
     if result["matches"]:
         return ""
     if not result["checkedShowtimes"]:
@@ -425,7 +432,7 @@ def show_movie_seat_map(
         str,
         Field(
             min_length=1,
-            max_length=4200,
+            max_length=MAX_SHARE_URL_LENGTH,
             description="seatMapUrl copied exactly from the chosen find_movie_seats option",
         ),
     ],
@@ -454,14 +461,18 @@ def show_movie_seat_map(
         f"{shared.time} ({shared.format}). Rows carry the theatre's row letters. Red = matching "
         f"seats, white = available, {legend}. Best matching group: {'-'.join(best_group)}."
     )
-    image = render_svg_png(
-        render_seat_map_svg(
-            seat_match["layout"],
-            available_count=seat_match["availableSeatCount"],
-            total_count=seat_match["totalSeatCount"],
-            accessible_seats_excluded=shared.exclude_accessible,
+    try:
+        image = render_svg_png(
+            render_seat_map_svg(
+                seat_match["layout"],
+                available_count=seat_match["availableSeatCount"],
+                total_count=seat_match["totalSeatCount"],
+                accessible_seats_excluded=shared.exclude_accessible,
+            )
         )
-    )
+    except Exception as error:
+        LOGGER.warning("Could not render seat map image for %s: %r", shared.showtime, error)
+        raise ToolError("Could not render the seat map image. Try again.") from error
     output = SeatMapOutput(
         movie=shared.movie,
         theatre=shared.theatre,

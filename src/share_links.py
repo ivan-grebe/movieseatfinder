@@ -17,6 +17,7 @@ from .seat_matching import (
     parse_seat_grid,
 )
 
+MAX_TOKEN_LENGTH = 4096
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
@@ -62,7 +63,7 @@ def unpack_seat_grid(area):
 
 def decode_share_link(token):
     try:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,4096}", token):
+        if not re.fullmatch(rf"[A-Za-z0-9_-]{{1,{MAX_TOKEN_LENGTH}}}", token):
             raise ValueError
         compressed = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
         decoder = zlib.decompressobj()

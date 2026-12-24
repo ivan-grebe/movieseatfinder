@@ -72,13 +72,13 @@ export function createLocationFields({
     const today = todayString();
 
     startDateInput.min = today;
-    if (startDateInput.value && startDateInput.value < today) {
+    if (!startDateInput.value || startDateInput.value < today) {
       startDateInput.value = today;
     }
 
     endDateInput.min = startDateInput.value;
     endDateInput.max = addDays(startDateInput.value, MAX_DATE_RANGE_DAYS);
-    if (endDateInput.value && endDateInput.value < startDateInput.value) {
+    if (!endDateInput.value || endDateInput.value < startDateInput.value) {
       endDateInput.value = startDateInput.value;
     }
 
@@ -124,9 +124,7 @@ export function createLocationFields({
   /** Clear location errors and save the validated ZIP/radius once theatres load. */
   function markResolved() {
     zipInput.setCustomValidity("");
-    if (!preciseLocation) {
-      setStatus(locationStatus, "");
-    }
+    setStatus(locationStatus, preciseLocation ? "Using location" : "", "");
 
     const changes = {};
 

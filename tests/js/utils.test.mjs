@@ -30,3 +30,10 @@ test("getJson preserves AbortError instead of replacing it with a network error"
   controller.abort();
   await assert.rejects(getJson("/api/test", controller.signal), { name: "AbortError" });
 });
+
+test("getJson falls back to a friendly message when error JSON omits error text", async (t) => {
+  t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(new Response(JSON.stringify({}), { status: 500 })),
+  );
+  await assert.rejects(getJson("/api/test"), /search service returned an error/u);
+});

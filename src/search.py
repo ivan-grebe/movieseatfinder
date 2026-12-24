@@ -32,7 +32,8 @@ PUBLIC_SITE_URL = "https://movieseatfinder.com"
 SEAT_MAP_LIMIT = 150
 MAX_DATE_RANGE_DAYS = 14
 MAX_DAYS_AHEAD = 180
-US_TIMEZONE = timezone(timedelta(hours=-8))
+# Hawaii Standard Time (UTC-10) so no U.S. state is locked out of today's evening showtimes.
+US_TIMEZONE = timezone(timedelta(hours=-10))
 MAX_TEXT_PARAM_LENGTH = 120
 # Longest valid grid is all 225 cells formatted as "14:14," (~1350 chars).
 MAX_SEAT_GRID_LENGTH = GRID_CELL_COUNT * 6
@@ -234,10 +235,13 @@ def available_theatres(zip_code, radius, lat=None, lon=None):
 def available_movies(area):
     with upstream_errors("Could not load real movie data"):
         resolved = resolve_area(area)
+        allowed_dates = set(resolved.dates)
         seen = set()
         movies = []
         for _, theatre in dated_theatres(resolved):
             for movie in theatre["movies"]:
+                if not any(showtime["date"] in allowed_dates for showtime in movie["showtimes"]):
+                    continue
                 title = movie["title"]
                 key = normalized_text(title)
                 if key in seen:
@@ -250,11 +254,15 @@ def available_movies(area):
 def available_formats(area, movie_query):
     with upstream_errors("Could not load real format data"):
         resolved = resolve_area(area)
+        allowed_dates = set(resolved.dates)
         formats = set()
         for _, theatre in dated_theatres(resolved):
             for movie in theatre["movies"]:
-                if movie_matches(movie["title"], movie_query):
-                    formats.update(movie["formats"])
+                if not movie_matches(movie["title"], movie_query):
+                    continue
+                for showtime in movie["showtimes"]:
+                    if showtime["date"] in allowed_dates:
+                        formats.add(showtime["format"])
     return sorted(formats)
 
 
@@ -262,16 +270,23 @@ def location_movie_info(area, movie_query="", format_query=""):
     """Collect theatres, movies, and formats for the MCP discovery tool."""
     with upstream_errors("Could not load real theatre and movie data"):
         resolved = resolve_area(area)
+        allowed_dates = set(resolved.dates)
         theatres = {}
         movies = {}
 
-        for show_date, theatre_item in dated_theatres(resolved):
+        for _, theatre_item in dated_theatres(resolved):
             theatre_name = theatre_item["name"]
-            theatres.setdefault(
-                normalized_text(theatre_name),
+            theatre_key = normalized_text(theatre_name)
+            canonical_theatre = theatres.setdefault(
+                theatre_key,
                 {"name": theatre_name, "distanceMiles": theatre_item["distanceMiles"]},
-            )
+            )["name"]
             for movie in theatre_item["movies"]:
+                in_range = [
+                    showtime for showtime in movie["showtimes"] if showtime["date"] in allowed_dates
+                ]
+                if not in_range:
+                    continue
                 title = movie["title"]
                 movie_info = movies.setdefault(
                     normalized_text(title),
@@ -283,11 +298,14 @@ def location_movie_info(area, movie_query="", format_query=""):
                         "theatres": set(),
                     },
                 )
-                movie_info["dates"].add(show_date)
-                movie_info["theatres"].add(theatre_name)
-                for format_label in movie["formats"]:
+                movie_info["theatres"].add(canonical_theatre)
+                for showtime in in_range:
+                    movie_info["dates"].add(showtime["date"])
+                    format_label = showtime["format"]
                     movie_info["formats"].add(format_label)
-                    movie_info["formatTheatres"].setdefault(format_label, set()).add(theatre_name)
+                    movie_info["formatTheatres"].setdefault(format_label, set()).add(
+                        canonical_theatre
+                    )
 
     movie_needle = normalized_text(movie_query)
     format_needle = normalized_text(format_query)
@@ -335,17 +353,25 @@ def location_movie_info(area, movie_query="", format_query=""):
 
 
 def collect_candidate_showtimes(resolved, search):
-    """Gather (theatre, showtime) pairs that pass every non-seat filter."""
+    """Gather unique (theatre, showtime) pairs that pass every non-seat filter."""
+    allowed_dates = set(resolved.dates)
+    seen_showtimes = set()
     candidates = []
     for _, theatre in dated_theatres(resolved):
         for movie in theatre["movies"]:
             if not movie_matches(movie["title"], search.movie):
                 continue
             for showtime in movie["showtimes"]:
+                if showtime["date"] not in allowed_dates:
+                    continue
+                hash_code = showtime["showtimeHashCode"]
+                if hash_code in seen_showtimes:
+                    continue
                 if not format_matches(showtime["format"], search.requested_format):
                     continue
                 if showtime["time"] < search.start_time or showtime["time"] > search.end_time:
                     continue
+                seen_showtimes.add(hash_code)
                 candidates.append((theatre, showtime))
     return candidates
 
@@ -517,16 +543,17 @@ def load_shared_showtime(token, *, require_match=False):
     """Decode a share link, refresh its live seat map, and return (shared, seat_match)."""
     with upstream_errors("Could not refresh this showtime’s seat map"):
         shared = decode_share_link(token)
+        selected_cells = parse_seat_grid(shared.seat_grid)
         raw_map = seat_map.uncached(shared.showtime)
-    if not raw_map["seats"]:
-        raise NotFoundError("This showtime’s seat map is no longer available.")
-    seat_match = seat_map_match(
-        raw_map,
-        shared.adjacent_seats,
-        parse_seat_grid(shared.seat_grid),
-        shared.exclude_accessible,
-        require_match=require_match,
-    )
+        if not raw_map["seats"]:
+            raise NotFoundError("This showtime’s seat map is no longer available.")
+        seat_match = seat_map_match(
+            raw_map,
+            shared.adjacent_seats,
+            selected_cells,
+            shared.exclude_accessible,
+            require_match=require_match,
+        )
     if not seat_match:
         raise NotFoundError(
             "Those seats are no longer available for that showtime. Run find_movie_seats again."

@@ -188,13 +188,22 @@ export function createFilterDropdown(container, { allLabel, noun, onChange, plac
       return;
     }
 
+    const canonicalByLower = new Map(options.map((option) => [option.toLowerCase(), option]));
+    const nextExcluded = new Set();
+
     excluded.forEach((option) => {
-      if (!options.includes(option)) {
-        excluded.delete(option);
+      const match = canonicalByLower.get(option.toLowerCase());
+
+      if (match) {
+        nextExcluded.add(match);
       }
     });
+    excluded.clear();
+    nextExcluded.forEach((option) => excluded.add(option));
     if (included) {
-      included = new Set(options.filter((option) => included.has(option)));
+      const includedLower = new Set([...included].map((option) => option.toLowerCase()));
+
+      included = new Set(options.filter((option) => includedLower.has(option.toLowerCase())));
       if (included.size === 0 || included.size === options.length) {
         included = null;
       }

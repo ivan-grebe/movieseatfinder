@@ -181,6 +181,10 @@ export function streamSearch(params, sort) {
       if (event.type === "match") {
         results.matches.push(event.match);
       } else if (event.type === "done") {
+        if (results.checkedSeatMaps > 0 && results.failedSeatMaps === results.checkedSeatMaps) {
+          throw new Error("Seat availability could not be checked. Please try again.");
+        }
+
         results.state = event.complete ? StreamState.Complete : StreamState.Capped;
       }
     }
@@ -219,7 +223,16 @@ export function streamSearch(params, sort) {
       const lines = buffer.split("\n");
 
       buffer = lines.pop();
-      lines.forEach((line) => apply(JSON.parse(line)));
+      lines.forEach((line) => {
+        if (line.trim()) {
+          apply(JSON.parse(line));
+        }
+      });
+      notify();
+    }
+
+    if (buffer.trim()) {
+      apply(JSON.parse(buffer));
       notify();
     }
 
@@ -241,7 +254,7 @@ export function streamSearch(params, sort) {
 }
 
 export function resortedResults(results, sort) {
-  if (results.state !== StreamState.Complete) {
+  if (results.state !== StreamState.Complete || results.failedSeatMaps > 0) {
     return null;
   }
 
@@ -257,6 +270,7 @@ export function narrowedResults(results, params) {
 
   if (
     results.state !== StreamState.Complete ||
+    results.failedSeatMaps > 0 ||
     before.toString() === params.toString() ||
     !sameOtherParams(before, params) ||
     !theatresNarrowed(before, params) ||
@@ -295,8 +309,10 @@ export function pageOf(results, page, pageSize) {
 
   return {
     accessibleSeatsExcluded: results.accessibleSeatsExcluded,
+    capped: results.state === StreamState.Capped,
     checkedSeatMaps: results.checkedSeatMaps,
     checkedShowtimes: results.checkedShowtimes,
+    complete: results.state === StreamState.Complete,
     failedSeatMaps: results.failedSeatMaps,
     hasNextPage: results.matches.length > end,
     hasPreviousPage: page > 1,

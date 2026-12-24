@@ -34,6 +34,7 @@ export function initializeHalReveal() {
 
   const observer = new ResizeObserver(sizeImage);
 
+  desktopLayout.addEventListener("change", sizeImage);
   observer.observe(locationFields);
   observer.observe(movieFields);
   observer.observe(guideBody);

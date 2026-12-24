@@ -1,18 +1,22 @@
 """Location resolution and radius calculations for theatre searches."""
 
+import logging
 import math
 import re
 from functools import lru_cache
 
 import httpx2
 
+# Silence per-request INFO logs from httpx2 in server logs.
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+
 USER_AGENT = "MovieSeatFinder/1.0 (location lookup)"
 ZIP_CODE_PATTERN = r"^\d{5}$"
 EARTH_RADIUS_MILES = 3958.7613
-# One thread-safe process-wide client with room for every seat-map and theatre worker.
+# One thread-safe process-wide client with room for seat-map, theatre, and direct lookup requests.
 HTTP_CLIENT = httpx2.Client(
     follow_redirects=True,
-    limits=httpx2.Limits(max_connections=48, max_keepalive_connections=32),
+    limits=httpx2.Limits(max_connections=64, max_keepalive_connections=48),
 )
 
 
@@ -21,6 +25,10 @@ class ZipNotFoundError(ValueError):
 
 
 class NoZipCodeError(ValueError):
+    pass
+
+
+class UpstreamDataError(Exception):
     pass
 
 
@@ -48,10 +56,15 @@ def geocode_zip(zip_code):
     response.raise_for_status()
     data = response.json()
     place = data["places"][0]
+    try:
+        lat = float(place["latitude"])
+        lon = float(place["longitude"])
+    except ValueError as error:
+        raise UpstreamDataError("Malformed ZIP coordinates") from error
     return {
         "label": f"{place['place name']}, {place['state abbreviation']} {data['post code']}",
-        "lat": float(place["latitude"]),
-        "lon": float(place["longitude"]),
+        "lat": lat,
+        "lon": lon,
     }
 
 
@@ -84,6 +97,8 @@ def _reverse_geocode_zip_cached(lat, lon):
 
 
 def resolve_search_location(zip_code, lat, lon):
+    if (lat is None) != (lon is None):
+        raise ValueError("Provide both latitude and longitude, or a 5 digit US ZIP code.")
     if lat is not None:
         origin = (lat, lon)
         return reverse_geocode_zip(*origin), origin, "your current location"

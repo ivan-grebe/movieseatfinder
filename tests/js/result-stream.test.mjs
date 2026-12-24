@@ -232,6 +232,8 @@ test("resorts, narrows, and pages a complete search", async (t) => {
   const page1 = pageOf(nearest, 1, 1);
   const page2 = pageOf(nearest, 2, 1);
 
+  assert.equal(page1.capped, false);
+  assert.equal(page1.complete, true);
   assert.equal(page1.hasPreviousPage, false);
   assert.equal(page1.hasNextPage, true);
   assert.equal(page1.matches[0].showtimeHashCode, "late-near");
@@ -250,4 +252,81 @@ test("resorts, narrows, and pages a complete search", async (t) => {
     ["early-far"],
   );
   assert.equal(narrowedResults(results, new URLSearchParams(params)), null);
+});
+
+test("capped streams report capped=true and incomplete streams skip local reuse", async (t) => {
+  const params = new URLSearchParams({
+    endTime: "23:59",
+    format: "any",
+    movie: "Test",
+    radius: "25",
+    startTime: "00:00",
+    zip: "10001",
+  });
+  const first = makeMatch("m1", { format: "IMAX", time: "14:00" });
+
+  t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(
+      splitNdjsonResponse([
+        { accessibleSeatsExcluded: true, checkedShowtimes: 200, type: "start", zipCode: "10001" },
+        { checkedSeatMaps: 1, failedSeatMaps: 0, match: first, type: "match" },
+        { checkedSeatMaps: 150, complete: false, failedSeatMaps: 0, type: "done" },
+      ]),
+    ),
+  );
+  const capped = startSearch(params, "earliest");
+
+  await capped.until(() => false);
+  const page = pageOf(capped, 1, 20);
+
+  assert.equal(page.capped, true);
+  assert.equal(page.complete, false);
+  assert.equal(resortedResults(capped, "nearest"), null);
+
+  t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(
+      splitNdjsonResponse([
+        { accessibleSeatsExcluded: true, checkedShowtimes: 2, type: "start", zipCode: "10001" },
+        { checkedSeatMaps: 1, failedSeatMaps: 0, match: first, type: "match" },
+        { checkedSeatMaps: 2, complete: true, failedSeatMaps: 1, type: "done" },
+      ]),
+    ),
+  );
+  const incomplete = startSearch(params, "earliest");
+
+  await incomplete.until(() => false);
+  const narrower = new URLSearchParams(params);
+
+  narrower.set("format", "IMAX");
+  assert.equal(resortedResults(incomplete, "nearest"), null);
+  assert.equal(narrowedResults(incomplete, narrower), null);
+});
+
+test("flushes final NDJSON event without a trailing newline and fails when every seat map fails", async (t) => {
+  t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({ checkedSeatMaps: 0, complete: true, failedSeatMaps: 0, type: "done" }),
+      ),
+    ),
+  );
+  const noNewline = startSearch();
+
+  await noNewline.until(() => false);
+  assert.equal(noNewline.state, "complete");
+
+  t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(
+      splitNdjsonResponse([
+        { accessibleSeatsExcluded: true, checkedShowtimes: 2, type: "start", zipCode: "10001" },
+        { checkedSeatMaps: 2, complete: true, failedSeatMaps: 2, type: "done" },
+      ]),
+    ),
+  );
+  const allFailed = startSearch();
+
+  await assert.rejects(
+    allFailed.until(() => false),
+    /Seat availability could not be checked/u,
+  );
 });

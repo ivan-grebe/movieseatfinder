@@ -7,6 +7,7 @@ import httpx2
 from fastapi.testclient import TestClient
 
 from src import application, fandango, search
+from src.share_links import encode_share_link
 from tests.python.fandango_payloads import (
     amenity_group,
     movie,
@@ -80,6 +81,95 @@ class CandidateSearchTests(unittest.TestCase):
         self.assertEqual(result["checkedSeatMaps"], 6)
         self.assertEqual(result["failedSeatMaps"], 0)
         self.assertTrue(result["hasNextPage"])
+
+    def test_collect_candidates_filters_out_of_range_dates_and_deduplicates(self):
+        day1_movie = movie(
+            "Test Movie",
+            "Standard",
+            [
+                amenity_group(
+                    ["Standard"],
+                    [
+                        showtime("d1-evening", "21:00", date="2026-07-20"),
+                        showtime("midnight", "00:15", date="2026-07-21"),
+                    ],
+                )
+            ],
+        )
+        day2_movie = movie(
+            "Test Movie",
+            "Standard",
+            [
+                amenity_group(
+                    ["Standard"],
+                    [
+                        showtime("midnight", "00:15", date="2026-07-21"),
+                        showtime("d2-evening", "19:00", date="2026-07-21"),
+                    ],
+                )
+            ],
+        )
+        day1_cinema = normalized_theatre("Cinema", [day1_movie])
+        day2_cinema = normalized_theatre("Cinema", [day2_movie])
+
+        single_day = search.ResolvedArea(
+            area=search.Area(radius=5),
+            zip_code="10001",
+            origin=(40, -75),
+            place="Test",
+            dates=["2026-07-20"],
+        )
+        multi_day = search.ResolvedArea(
+            area=search.Area(radius=5),
+            zip_code="10001",
+            origin=(40, -75),
+            place="Test",
+            dates=["2026-07-20", "2026-07-21"],
+        )
+        query = search.Search(area=search.Area(radius=5), movie="Test Movie")
+
+        with patch.object(
+            search, "fandango_theatres_by_date", return_value={"2026-07-20": [day1_cinema]}
+        ):
+            one_day_codes = [
+                item["showtimeHashCode"]
+                for _, item in search.collect_candidate_showtimes(single_day, query)
+            ]
+        self.assertEqual(one_day_codes, ["d1-evening"])
+
+        with patch.object(
+            search,
+            "fandango_theatres_by_date",
+            return_value={"2026-07-20": [day1_cinema], "2026-07-21": [day2_cinema]},
+        ):
+            two_day_codes = [
+                item["showtimeHashCode"]
+                for _, item in search.collect_candidate_showtimes(multi_day, query)
+            ]
+        self.assertEqual(two_day_codes, ["d1-evening", "midnight", "d2-evening"])
+
+    def test_us_timezone_uses_hawaii_offset(self):
+        self.assertEqual(search.US_TIMEZONE.utcoffset(None).total_seconds(), -10 * 3600)
+
+    def test_load_shared_showtime_maps_malformed_upstream_payload_to_502(self):
+        token = encode_share_link(
+            {
+                "adjacentSeats": 2,
+                "date": "2026-08-04",
+                "excludeAccessible": 1,
+                "format": "IMAX",
+                "movie": "The Odyssey",
+                "seatGrid": "",
+                "showtime": "showtime-123",
+                "theatre": "Test Cinema",
+                "time": "7:30 PM",
+            }
+        )
+        with (
+            patch.object(search.seat_map, "uncached", return_value={}),
+            self.assertRaises(search.UpstreamUnavailableError),
+        ):
+            search.load_shared_showtime(token)
 
 
 class SearchFailureTests(unittest.TestCase):

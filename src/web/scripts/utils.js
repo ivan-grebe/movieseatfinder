@@ -57,7 +57,7 @@ export async function getJson(url, signal) {
   const response = await fetch(url, {
     signal: signal,
   }).catch((error) => {
-    if (signal?.aborted || error?.name === "AbortError") {
+    if (signal?.aborted) {
       throw error;
     }
 
@@ -72,7 +72,9 @@ export async function getJson(url, signal) {
   });
 
   if (!response.ok) {
-    const error = new Error(data.error);
+    const error = new Error(
+      data.error || "The search service returned an error. Please try again.",
+    );
 
     error.code = data.code;
     throw error;

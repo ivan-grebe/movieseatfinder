@@ -121,24 +121,12 @@ export function createSearchFlow({
     return signal;
   }
 
-  /** A page of the current search: from loaded results when they cover it, else the server. */
-  async function loadPage(page, signal) {
+  /** A page of the current search from the active result stream. */
+  async function loadPage(page) {
     const results = loaded;
 
     await results.until((current) => current.matches.length > page * PAGE_SIZE);
-    let data = null;
-
-    if (results.state === StreamState.Complete || results.matches.length > page * PAGE_SIZE) {
-      data = pageOf(results, page, PAGE_SIZE);
-    } else {
-      // The stream stopped at its seat-map cap before reaching this page.
-      const query = new URLSearchParams(results.params);
-
-      query.set("page", page);
-      query.set("pageSize", PAGE_SIZE);
-      query.set("sort", results.sort);
-      data = await getJson(`/api/search?${query}`, signal);
-    }
+    const data = pageOf(results, page, PAGE_SIZE);
 
     return {
       data: data,
@@ -154,14 +142,23 @@ export function createSearchFlow({
     sortStatus.textContent = LOADING_MORE;
     results
       .until(() => false)
-      .catch(() => undefined)
-      .finally(() => {
+      .then(() => {
+        if (loaded !== results || activity.kind !== "idle") {
+          return;
+        }
+
+        resultsView.updateSummary(pageOf(results, currentPage, PAGE_SIZE));
+        if (sortStatus.textContent === LOADING_MORE) {
+          sortStatus.textContent = "";
+        }
+      })
+      .catch(() => {
         if (
           loaded === results &&
           activity.kind === "idle" &&
           sortStatus.textContent === LOADING_MORE
         ) {
-          sortStatus.textContent = "";
+          sortStatus.textContent = "Couldn't finish checking more showtimes";
         }
       });
   }
@@ -193,12 +190,12 @@ export function createSearchFlow({
 
     setSummary(summary, "", false);
     try {
-      let { data, searchUrl } = await loadPage(currentPage, signal);
+      let { data, searchUrl } = await loadPage(currentPage);
 
       if (data.matches.length === 0 && currentPage > 1) {
         // A link's page can be past the end of the live results; show the first page instead.
         currentPage = 1;
-        ({ data, searchUrl } = await loadPage(1, signal));
+        ({ data, searchUrl } = await loadPage(1));
       }
 
       if (signal.aborted) {
@@ -236,7 +233,7 @@ export function createSearchFlow({
     const signal = startActivity(nextActivity);
 
     try {
-      const { data, searchUrl } = await loadPage(page, signal);
+      const { data, searchUrl } = await loadPage(page);
 
       if (signal.aborted) {
         return;
@@ -258,6 +255,10 @@ export function createSearchFlow({
 
   function runPageChange(page) {
     const previousPage = currentPage;
+
+    if (loaded?.state === StreamState.Failed) {
+      loaded = streamSearch(loaded.params, loaded.sort);
+    }
 
     currentPage = page;
     return showPage(

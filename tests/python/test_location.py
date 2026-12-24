@@ -1,3 +1,4 @@
+import logging
 import unittest
 from unittest.mock import Mock, patch
 
@@ -27,6 +28,25 @@ class DistanceAndGeocodeTests(unittest.TestCase):
         with patch_http_get(status_code=404), self.assertRaises(location.ZipNotFoundError):
             location.geocode_zip("00000")
 
+    def test_httpx2_info_logging_is_silenced(self):
+        self.assertGreaterEqual(logging.getLogger("httpx2").level, logging.WARNING)
+
+    def test_geocode_zip_raises_upstream_data_error_for_malformed_coordinates(self):
+        location.geocode_zip.cache_clear()
+        payload = {
+            "post code": "10001",
+            "places": [
+                {
+                    "place name": "New York",
+                    "state abbreviation": "NY",
+                    "latitude": "not-a-number",
+                    "longitude": "-74.0",
+                }
+            ],
+        }
+        with patch_http_get(payload=payload), self.assertRaises(location.UpstreamDataError):
+            location.geocode_zip("10001")
+
     def test_reverse_geocode_raises_no_zip_for_non_us_postcode(self):
         location._reverse_geocode_zip_cached.cache_clear()
         with (
@@ -44,6 +64,13 @@ class LocationApiTests(unittest.TestCase):
         response = self.client.get("/api/theatres", params={"zip": "abc", "radius": 5})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["code"], "location")
+
+    def test_half_coordinates_are_rejected_as_400_not_502(self):
+        for params in ({"lat": 40.7, "radius": 5}, {"lon": -74.0, "radius": 5}):
+            with self.subTest(params=params):
+                response = self.client.get("/api/theatres", params=params)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["code"], "location")
 
     @patch("src.location.reverse_geocode_zip", return_value="10001")
     @patch.object(fandango, "fandango_json")

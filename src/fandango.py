@@ -5,18 +5,27 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache, wraps
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx2
 from cachetools import TLRUCache, cached
 
-from .location import HTTP_CLIENT, filter_theatres_within_radius
+from .location import HTTP_CLIENT, UpstreamDataError, filter_theatres_within_radius
 
 FANDANGO_USER_AGENT = "Mozilla/5.0 MovieSeatFinder/1.0"
 FANDANGO_ORIGIN = "https://www.fandango.com"
 FANDANGO_POSTER_PREFIX = "https://images.fandango.com/"
 # Fandango payloads are untyped JSON, so a missing or reshaped field surfaces as one of these.
-UPSTREAM_ERRORS = (httpx2.HTTPError, json.JSONDecodeError, KeyError, AttributeError, TypeError)
+UPSTREAM_ERRORS = (
+    httpx2.HTTPError,
+    httpx2.InvalidURL,
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+    UpstreamDataError,
+    KeyError,
+    AttributeError,
+    TypeError,
+)
 
 CACHE_SECONDS = 300
 # Long enough for callers already waiting on a failed fetch to share its error.
@@ -361,6 +370,7 @@ def normalize_movie(movie):
     title = clean_title(movie["title"])
     meta = movie_meta(movie)
     formats = set()
+    seen_showtimes = set()
     showtimes = []
     for format_name, group in amenity_groups(movie):
         amenity_text = clean_title(group["amenityString"])
@@ -368,18 +378,26 @@ def normalize_movie(movie):
         for showtime in group["showtimes"]:
             if showtime["type"] != "available" or showtime["expired"]:
                 continue
+            hash_code = showtime["showtimeHashCode"]
+            if hash_code in seen_showtimes:
+                continue
+            seen_showtimes.add(hash_code)
             resolved_format = showtime_format(format_name, group, showtime, group_context)
             formats.add(resolved_format)
-            show_date, show_time = showtime["ticketingDate"].split("+", 1)
+            try:
+                show_date, show_time = showtime["ticketingDate"].split("+", 1)
+                display_time = display_showtime_time(show_time)
+            except ValueError as error:
+                raise UpstreamDataError("Malformed Fandango showtime timestamp") from error
             showtimes.append(
                 {
                     "movieTitle": title,
                     "date": show_date,
                     "time": show_time,
-                    "displayTime": display_showtime_time(show_time),
+                    "displayTime": display_time,
                     "format": resolved_format,
                     "amenities": amenity_text,
-                    "showtimeHashCode": showtime["showtimeHashCode"],
+                    "showtimeHashCode": hash_code,
                     "ticketUrl": safe_fandango_url(showtime["ticketingJumpPageURL"]),
                     **meta,
                 }
@@ -398,7 +416,10 @@ def seat_map(showtime_hash):
     """A showtime's seat map. General-admission and sold-out showtimes, and auditoriums Fandango
     has no map for, have none; a few theatres list general-admission showtimes as reserved."""
     try:
-        return fandango_json(f"/napi/seatMap/{showtime_hash}", referer="https://www.fandango.com/")
+        return fandango_json(
+            f"/napi/seatMap/{quote(showtime_hash, safe='')}",
+            referer="https://www.fandango.com/",
+        )
     except httpx2.HTTPStatusError as error:
         response = error.response
         if response.status_code in {404, 410} or "GeneralAdmissionShowtimeError" in response.text:

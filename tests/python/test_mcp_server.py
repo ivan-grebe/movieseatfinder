@@ -191,13 +191,20 @@ class McpProtocolTests(unittest.TestCase):
             "The Odyssey",
             "Premium Format",
             [
-                amenity_group(["IMAX"], [showtime("plain", "18:00", film_formats=["IMAX"])]),
                 amenity_group(
-                    ["IMAX with Laser"], [showtime("laser", "19:00", film_formats=["IMAX"])]
+                    ["IMAX"], [showtime("plain", "18:00", film_formats=["IMAX"], date="2026-08-04")]
                 ),
-                amenity_group(["IMAX 70mm"], [showtime("imax70", "20:00", film_formats=["IMAX"])]),
                 amenity_group(
-                    ["Dolby Cinema"], [showtime("dolby", "21:00", film_formats=["Dolby Cinema"])]
+                    ["IMAX with Laser"],
+                    [showtime("laser", "19:00", film_formats=["IMAX"], date="2026-08-04")],
+                ),
+                amenity_group(
+                    ["IMAX 70mm"],
+                    [showtime("imax70", "20:00", film_formats=["IMAX"], date="2026-08-04")],
+                ),
+                amenity_group(
+                    ["Dolby Cinema"],
+                    [showtime("dolby", "21:00", film_formats=["Dolby Cinema"], date="2026-08-04")],
                 ),
             ],
         )
@@ -252,9 +259,9 @@ class McpProtocolTests(unittest.TestCase):
         shared = decode_share_link(option["seatMapUrl"].rsplit("/", 1)[1])
         self.assertEqual(shared.showtime, "showtime-123")
         self.assertEqual(shared.seat_grid, "10:5,10:6,10:7,11:5,11:6,11:7")
-        self.assertEqual(shared.ticket, "https://tickets.fandango.com/order")
-        self.assertEqual(shared.address, "1 Main St")
-        self.assertEqual(shared.amenities, "IMAX with Laser")
+        self.assertEqual(shared.ticket, "")
+        self.assertEqual(shared.address, "")
+        self.assertEqual(shared.amenities, "")
 
         passed_search = find_seat_matches.call_args.args[0]
         self.assertEqual(passed_search.seat_grid, "10:5,10:6,10:7,11:5,11:6,11:7")
@@ -320,6 +327,21 @@ class McpProtocolTests(unittest.TestCase):
                 self.assertTrue(result["isError"])
                 self.assertIn("That seatMapUrl is invalid", result["content"][0]["text"])
 
+    @patch.object(search, "seat_map")
+    @patch.object(
+        search,
+        "seat_map_match",
+        return_value=sample_search_result()["matches"][0]["seatMap"],
+    )
+    @patch.object(server, "render_svg_png", side_effect=RuntimeError("renderer failed"))
+    def test_render_failure_returns_a_tool_error(self, _render, _match, seat_mock):
+        seat_mock.uncached.return_value = seat_map([seat("H10", 0, 1, 0)])
+        seat_map_url = server.seat_map_url(sample_search_result()["matches"][0], sample_search())
+
+        result = self.call_tool("show_movie_seat_map", {"seat_map_url": seat_map_url})
+        self.assertTrue(result["isError"])
+        self.assertIn("Could not render the seat map image", result["content"][0]["text"])
+
 
 class CompactSearchResultsTests(unittest.TestCase):
     def test_a_complete_search_has_no_message(self):
@@ -329,6 +351,16 @@ class CompactSearchResultsTests(unittest.TestCase):
     def test_capped_search_says_how_much_was_checked(self):
         result = sample_search_result(capped=True, checkedSeatMaps=150, checkedShowtimes=400)
         compact = server.compact_search_results(result, sample_search())
+        self.assertIn(
+            "Only the first 150 of 400 candidate showtimes were checked", compact["message"]
+        )
+
+    def test_failed_seat_maps_still_reports_cap_and_uses_singular_noun(self):
+        result = sample_search_result(
+            failedSeatMaps=1, capped=True, checkedSeatMaps=150, checkedShowtimes=400
+        )
+        compact = server.compact_search_results(result, sample_search())
+        self.assertIn("1 seat map couldn't be checked", compact["message"])
         self.assertIn(
             "Only the first 150 of 400 candidate showtimes were checked", compact["message"]
         )

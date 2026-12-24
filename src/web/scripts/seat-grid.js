@@ -229,16 +229,13 @@ export function createSeatGrid(
 
   function selectValues(values) {
     values.forEach((value) => {
+      if (!/^\d+:\d+$/u.test(value)) {
+        return;
+      }
+
       const [row, col] = value.split(":").map(Number);
 
-      if (
-        Number.isInteger(row) &&
-        Number.isInteger(col) &&
-        row >= 0 &&
-        row < GRID_SIZE &&
-        col >= 0 &&
-        col < GRID_SIZE
-      ) {
+      if (row < GRID_SIZE && col < GRID_SIZE) {
         setCell(row, col, true);
       }
     });
@@ -246,6 +243,10 @@ export function createSeatGrid(
   }
 
   grid.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) {
+      return;
+    }
+
     const cell = event.target.closest(".seat-cell");
 
     if (!cell || mobileInteractionLocked()) {

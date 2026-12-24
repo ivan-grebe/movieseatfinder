@@ -161,9 +161,13 @@ def _legend_svg(accessible_seats_excluded):
 
 def render_seat_map_svg(layout, available_count, total_count, accessible_seats_excluded):
     seats = layout["seats"]
+    if not seats:
+        raise ValueError("Seat map layout has no seats.")
 
     layout_width = max(layout["width"], max(seat["x"] + seat["width"] for seat in seats))
     layout_height = max(layout["height"], max(seat["y"] + seat["height"] for seat in seats))
+    if layout_width <= 0 or layout_height <= 0:
+        raise ValueError("Seat map layout dimensions must be positive.")
     background_svg = layout.get("backgroundSvg")
 
     layout_aspect = layout_width / layout_height
@@ -231,7 +235,7 @@ def render_seat_map_svg(layout, available_count, total_count, accessible_seats_e
       </defs>
       <rect x="0.5" y="0.5" width="{CANVAS_WIDTH - BORDER}" height="{canvas_height - BORDER}" rx="22" fill="#111827" stroke="#475569" stroke-opacity=".72"/>
       <text x="{INNER_OFFSET}" y="20" style="{TITLE_TEXT_STYLE}">Live Fandango seat map</text>
-      <text x="{CANVAS_WIDTH - INNER_OFFSET}" y="20" style="{COUNT_TEXT_STYLE}" text-anchor="end">{available_count} available / {total_count} total</text>
+      <text x="{CANVAS_WIDTH - INNER_OFFSET}" y="20" style="{COUNT_TEXT_STYLE}" text-anchor="end">{int(available_count)} available / {int(total_count)} total</text>
       <rect x="{stage_x:g}" y="{stage_y:g}" width="{stage_width:g}" height="{stage_height:g}" rx="12" fill="{stage_fill}" stroke="#64748b" stroke-opacity=".5"/>
       {screen_node}
       <g clip-path="url(#stage-clip)">

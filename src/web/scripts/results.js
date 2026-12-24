@@ -201,6 +201,38 @@ function pluralSuffix(count) {
   return count === 1 ? "" : "s";
 }
 
+function formatResultsSummary(data, shared) {
+  const matches = data.matches;
+
+  if (shared) {
+    if (matches[0].seatMap.bestGroup.length === 0) {
+      return "No seats currently match the shared seat preferences.";
+    }
+
+    return "Live seat availability for this shared showtime.";
+  }
+
+  const showingStart = (data.page - 1) * data.pageSize + 1;
+  const showingEnd = showingStart + matches.length - 1;
+  const pageText = `Showing ${showingStart}-${showingEnd} matching showtime${pluralSuffix(matches.length)}`;
+  const incomplete = data.failedSeatMaps > 0;
+  const capped = Boolean(data.capped);
+
+  if (capped && incomplete) {
+    return `${pageText} - checked the first ${data.checkedSeatMaps} of ${data.checkedShowtimes} candidate showtimes (${data.failedSeatMaps} could not be checked). Retry or narrow dates, times, radius, or theatres to check the rest.`;
+  }
+
+  if (capped) {
+    return `${pageText} - checked the first ${data.checkedSeatMaps} of ${data.checkedShowtimes} candidate showtimes. Narrow dates, times, radius, or theatres to check the rest.`;
+  }
+
+  if (incomplete) {
+    return `${pageText}. Results are incomplete: ${data.failedSeatMaps} seat map${pluralSuffix(data.failedSeatMaps)} could not be checked. Please retry the search.`;
+  }
+
+  return `${pageText} - checked ${data.checkedSeatMaps} seat map${pluralSuffix(data.checkedSeatMaps)} from ${data.checkedShowtimes} candidate showtime${pluralSuffix(data.checkedShowtimes)}.`;
+}
+
 export function createResultsView({ results, summary, resultsToolbar, pagination, onPageChange }) {
   let lastPaginationData = null;
 
@@ -293,6 +325,7 @@ export function createResultsView({ results, summary, resultsToolbar, pagination
 
     results.replaceChildren();
     const incomplete = data.failedSeatMaps > 0;
+    const capped = Boolean(data.capped);
 
     resultsToolbar.hidden = shared || matches.length === 0;
     renderPagination(data);
@@ -309,10 +342,16 @@ export function createResultsView({ results, summary, resultsToolbar, pagination
       const hintText = document.createElement("p");
 
       hintText.textContent = "Try widening the time range, seat area, or dates.";
-      if (incomplete) {
+      if (incomplete && capped) {
+        title.textContent = "Search incomplete";
+        hintText.textContent = `Checked the first ${data.checkedSeatMaps} of ${data.checkedShowtimes} candidate showtimes, and ${data.failedSeatMaps} seat map${pluralSuffix(data.failedSeatMaps)} could not be checked. Retry or narrow your dates, times, radius, or theatres.`;
+      } else if (incomplete) {
         title.textContent = "Search incomplete";
         hintText.textContent =
           "Some seat availability could not be checked. Retry before changing your preferences.";
+      } else if (capped) {
+        title.textContent = `No matches in the first ${data.checkedSeatMaps} showtimes`;
+        hintText.textContent = `Checked the first ${data.checkedSeatMaps} of ${data.checkedShowtimes} candidate showtimes without finding seats. Narrow your dates, times, radius, or theatres to check the rest.`;
       }
 
       hint.append(title, hintText);
@@ -320,25 +359,7 @@ export function createResultsView({ results, summary, resultsToolbar, pagination
       return;
     }
 
-    let summaryText = "";
-
-    if (shared) {
-      summaryText = "Live seat availability for this shared showtime.";
-      if (matches[0].seatMap.bestGroup.length === 0) {
-        summaryText = "No seats currently match the shared seat preferences.";
-      }
-    } else {
-      const showingStart = (data.page - 1) * data.pageSize + 1;
-      const showingEnd = showingStart + matches.length - 1;
-      const pageText = `Showing ${showingStart}-${showingEnd} matching showtime${pluralSuffix(matches.length)}`;
-
-      summaryText = `${pageText} - checked ${data.checkedSeatMaps} seat map${pluralSuffix(data.checkedSeatMaps)} from ${data.checkedShowtimes} candidate showtime${pluralSuffix(data.checkedShowtimes)}.`;
-      if (incomplete) {
-        summaryText = `${pageText}. Results are incomplete: ${data.failedSeatMaps} seat map${pluralSuffix(data.failedSeatMaps)} could not be checked. Please retry the search.`;
-      }
-    }
-
-    setSummary(summary, summaryText, false);
+    setSummary(summary, formatResultsSummary(data, shared), false);
 
     matches.forEach((match, index) => {
       const item = document.createElement("article");
@@ -480,6 +501,14 @@ export function createResultsView({ results, summary, resultsToolbar, pagination
     globalThis.setTimeout(() => card.classList.remove("shared-showtime"), 2500);
   }
 
+  function updateSummary(data) {
+    if (data.matches.length === 0) {
+      return;
+    }
+
+    setSummary(summary, formatResultsSummary(data, false), false);
+  }
+
   return {
     beginReorder: beginReorder,
     endPageLoading: endPageLoading,
@@ -489,5 +518,6 @@ export function createResultsView({ results, summary, resultsToolbar, pagination
     render: render,
     renderError: renderError,
     setPageLoading: setPageLoading,
+    updateSummary: updateSummary,
   };
 }
