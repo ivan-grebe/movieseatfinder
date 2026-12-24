@@ -1581,9 +1581,6 @@ a:focus-visible {
   font-weight: 750;
 }
 
-.sort-select-wrap {
-}
-
 .sort-select-wrap::after {
   top: 50%;
   transform: translateY(-65%) rotate(45deg);
@@ -1884,36 +1881,14 @@ a:focus-visible {
 
 .real-seat.available.accessible:not(.matched) {
   z-index: 1;
-  isolation: isolate;
-}
-
-.real-seat.available.accessible:not(.matched)::before {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  z-index: -1;
-  border-radius: 4px 4px 6px 6px;
-  background: rgba(37, 99, 199, 0.62);
-  filter: blur(2px);
-  pointer-events: none;
+  box-shadow: 0 0 6px 1px rgba(37, 99, 199, 0.58);
 }
 
 .real-seat.available.matched {
   z-index: 1;
-  isolation: isolate;
   border-color: var(--accent-deep);
   background: var(--accent);
-}
-
-.real-seat.matched::before {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  z-index: -1;
-  border-radius: 4px 4px 6px 6px;
-  background: rgba(var(--accent-rgb), 0.62);
-  filter: blur(2px);
-  pointer-events: none;
+  box-shadow: 0 0 6px 1px rgba(var(--accent-rgb), 0.58);
 }
 
 .real-seat.available.accessible.matched {
@@ -1922,14 +1897,9 @@ a:focus-visible {
     linear-gradient(135deg, var(--accent) 0 50%, var(--seat-accessible) 50% 100%) padding-box,
     linear-gradient(135deg, var(--accent-deep) 0 50%, var(--seat-accessible-border) 50% 100%)
       border-box;
-}
-
-.real-seat.available.accessible.matched::before {
-  background: linear-gradient(
-    135deg,
-    rgba(var(--accent-rgb), 0.62) 0 50%,
-    rgba(37, 99, 199, 0.62) 50% 100%
-  );
+  box-shadow:
+    -1px -1px 5px rgba(var(--accent-rgb), 0.52),
+    1px 1px 5px rgba(37, 99, 199, 0.52);
 }
 
 .seat-map-legend {
@@ -2573,17 +2543,40 @@ input[type="time"] {
     background: linear-gradient(180deg, #1c1b1b, #131212);
     border-color: rgba(170, 168, 165, 0.18);
   }
-  .real-seat.available {
+  .real-seat.available,
+  .legend-swatch {
     background: #dcd7d3;
     border-color: #bfb7b1;
   }
   .real-seat.unavailable {
     border-color: #4c4845;
   }
-  .legend-swatch {
-    background: #dcd7d3;
-    border-color: #bfb7b1;
-  }
+}
+
+.mcp-page main {
+  display: grid;
+  align-items: center;
+  width: min(100% - 48px, 600px);
+  padding: 48px 0;
+}
+
+.mcp-card {
+  padding: clamp(24px, 5vw, 40px);
+}
+
+.mcp-card h1 {
+  margin: 0 0 16px;
+  font-size: clamp(32px, 6vw, 44px);
+}
+
+.mcp-card p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+.mcp-card .btn-primary {
+  margin-top: 28px;
 }
 
 .visually-hidden {

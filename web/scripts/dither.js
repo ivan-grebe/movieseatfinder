@@ -14,6 +14,7 @@ let safeZone = null;
 let animationFrame = 0;
 let lastFrame = 0;
 let elapsed = 0;
+let isVisible = true;
 
 function drawDither() {
   if (!pixels) {
@@ -108,8 +109,12 @@ function animate(timestamp) {
 function syncMotion() {
   globalThis.cancelAnimationFrame(animationFrame);
   lastFrame = 0;
+  if (document.hidden || !isVisible) {
+    return;
+  }
+
   drawDither();
-  if (!reducedMotion.matches && !document.hidden) {
+  if (!reducedMotion.matches) {
     animationFrame = globalThis.requestAnimationFrame(animate);
   }
 }
@@ -120,6 +125,13 @@ resizeObserver.observe(canvas);
 if (hero) {
   resizeObserver.observe(hero);
 }
+
+const visibilityObserver = new IntersectionObserver(([entry]) => {
+  isVisible = entry.isIntersecting;
+  syncMotion();
+});
+
+visibilityObserver.observe(canvas);
 
 theme.addEventListener("change", drawDither);
 reducedMotion.addEventListener("change", syncMotion);

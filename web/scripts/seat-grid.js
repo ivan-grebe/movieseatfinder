@@ -82,6 +82,11 @@ export function createSeatGrid(
 
   function setCell(row, col, isSelected) {
     const key = cellKey(row, col);
+
+    if (selected.has(key) === isSelected) {
+      return;
+    }
+
     const cell = cells.get(key);
 
     if (isSelected) {
@@ -326,6 +331,10 @@ export function createSeatGrid(
 
   grid.addEventListener("focusin", (event) => {
     const cell = event.target.closest(".seat-cell");
+
+    if (!cell) {
+      return;
+    }
 
     focus = {
       col: Number(cell.dataset.col),

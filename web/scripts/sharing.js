@@ -74,11 +74,24 @@ export function createShareButton(searchUrl, match) {
   const mobile =
     /Android|iPhone|iPad|iPod/u.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const data = {
-    ...getSearchShareData(searchUrl, match),
-    url: compactShareUrl(searchUrl, match),
-  };
-  const nativeShare = mobile && navigator.canShare?.(data);
+  const shareMeta = getSearchShareData(searchUrl, match);
+  const nativeShare =
+    mobile &&
+    Boolean(
+      navigator.canShare?.({
+        ...shareMeta,
+        url: new URL("/s/", searchUrl).href,
+      }),
+    );
+  let shareUrl = "";
+
+  function getShareUrl() {
+    if (!shareUrl) {
+      shareUrl = compactShareUrl(searchUrl, match);
+    }
+
+    return shareUrl;
+  }
   const button = document.createElement("button");
 
   button.type = "button";
@@ -119,9 +132,12 @@ export function createShareButton(searchUrl, match) {
     button.disabled = true;
     try {
       if (nativeShare) {
-        await navigator.share(data);
+        await navigator.share({
+          ...shareMeta,
+          url: getShareUrl(),
+        });
       } else {
-        await navigator.clipboard.writeText(data.url);
+        await navigator.clipboard.writeText(getShareUrl());
         showFeedback("Copied!", "Showtime link copied to clipboard.");
         resetTimer = globalThis.setTimeout(resetFeedback, 2000);
       }

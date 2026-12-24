@@ -2,14 +2,17 @@
   "name": "movieseatfinder",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "esbuild src/scripts/app.js src/scripts/dither.js src/styles/styles.css src/styles/mcp.css --bundle --format=esm --minify --legal-comments=none --external:/*.woff2 --outdir=src/dist --entry-names=[name].bundle && node -e \"require('node:fs').cpSync('src/assets', 'src/dist', { recursive: true })\"",
-    "test": "node --test tests/*.test.mjs",
-    "format": "prettier --config config/prettier.json --ignore-path .gitignore --ignore-path config/prettierignore --write .",
-    "format:check": "prettier --config config/prettier.json --ignore-path .gitignore --ignore-path config/prettierignore --check .",
-    "lint": "oxlint --config config/oxlint.json --deny-warnings src/scripts tests",
-    "lint:fix": "oxlint --config config/oxlint.json --fix src/scripts tests",
-    "knip": "knip --config config/knip.json --no-config-hints"
+    "build": "esbuild web/scripts/app.js web/scripts/dither.js web/styles/styles.css --bundle --format=esm --minify --legal-comments=none --external:/*.woff2 --outdir=src/dist --entry-names=[name].bundle && node -e \"require('node:fs').cpSync('web/assets', 'src/dist', { recursive: true })\"",
+    "test": "node --test tests/js/*.test.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "oxlint --deny-warnings web/scripts tests/js",
+    "lint:fix": "oxlint --fix web/scripts tests/js",
+    "knip": "knip --no-config-hints"
   },
   "devDependencies": {
     "esbuild": "0.28.1",

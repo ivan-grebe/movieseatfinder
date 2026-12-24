@@ -173,6 +173,11 @@ export function createLocationFields({
   }
 
   function requestLocation() {
+    if (!navigator.geolocation) {
+      setStatus(locationStatus, "Location unavailable — use ZIP.", "error");
+      return;
+    }
+
     const request = ++locationRequest;
 
     setStatus(locationStatus, "Requesting your location…", "loading");

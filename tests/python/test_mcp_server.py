@@ -1,14 +1,17 @@
 import base64
 import unittest
+from datetime import date
 from unittest.mock import patch
 
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from src import fandango, search
 from src import server as entrypoint
-from src.application import Area, Search
 from src.mcp_server import server
+from src.search import Area, InputError, Search
+from src.seat_map_visual import render_seat_map_svg, render_svg_png
 from src.share_links import decode_share_link
+from tests.python.fandango_payloads import amenity_group, movie, seat, seat_map, showtime
 
 
 def sample_seat_layout():
@@ -102,7 +105,7 @@ def sample_movie_info(movie_count):
         "place": "New York, NY 10023",
         "startDate": "2026-08-04",
         "endDate": "2026-08-04",
-        "theatres": [{"name": "Test Cinema", "address": "1 Main St", "distanceMiles": 2.54}],
+        "theatres": [{"name": "Test Cinema", "distanceMiles": 2.54}],
         "movies": [
             {
                 "title": f"Movie {number}",
@@ -178,12 +181,98 @@ class McpProtocolTests(unittest.TestCase):
         )
         self.assertEqual(response.json()["error"]["code"], -32601)
 
-    def test_get_does_not_open_an_idle_stream(self):
-        response = self.client.get("/mcp", headers={"Accept": "text/event-stream"})
-        self.assertEqual(response.status_code, 405)
-        self.assertEqual(response.headers["allow"], "POST")
+    def test_browser_and_non_browser_get_and_head_requests(self):
+        stream_get = self.client.get("/mcp", headers={"Accept": "text/event-stream"})
+        self.assertEqual(stream_get.status_code, 405)
+        self.assertEqual(stream_get.headers["allow"], "POST")
 
-    @patch.object(server.application, "find_seat_matches", return_value=sample_search_result())
+        stream_head = self.client.head("/mcp", headers={"Accept": "text/event-stream"})
+        self.assertEqual(stream_head.status_code, 405)
+
+        browser_get = self.client.get("/mcp", headers={"Accept": "text/html"})
+        self.assertEqual(browser_get.status_code, 200)
+        self.assertIn("Movie Seat Finder MCP", browser_get.text)
+
+        browser_head = self.client.head("/mcp", headers={"Accept": "text/html"})
+        self.assertEqual(browser_head.status_code, 200)
+        self.assertEqual(browser_head.text, "")
+
+    def test_security_headers_apply_to_both_website_and_mcp(self):
+        responses = [
+            self.client.get("/"),
+            self.client.get("/mcp", headers={"Accept": "text/html"}),
+            self.client.get("/mcp", headers={"Accept": "text/event-stream"}),
+            self.client.post(
+                "/mcp",
+                headers=self.request_headers(),
+                json={"jsonrpc": "2.0", "id": 9, "method": "tools/list", "params": {}},
+            ),
+        ]
+        for response in responses:
+            self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+            self.assertEqual(response.headers["referrer-policy"], "no-referrer")
+            self.assertEqual(response.headers["cross-origin-opener-policy"], "same-origin")
+            self.assertIn(
+                "require-trusted-types-for 'script'",
+                response.headers["content-security-policy"],
+            )
+
+    def test_discovery_format_query_matches_all_imax_variants(self):
+        raw_movie = movie(
+            "The Odyssey",
+            "Premium Format",
+            [
+                amenity_group(["IMAX"], [showtime("plain", "18:00", film_formats=["IMAX"])]),
+                amenity_group(
+                    ["IMAX with Laser"], [showtime("laser", "19:00", film_formats=["IMAX"])]
+                ),
+                amenity_group(["IMAX 70mm"], [showtime("imax70", "20:00", film_formats=["IMAX"])]),
+                amenity_group(
+                    ["Dolby Cinema"], [showtime("dolby", "21:00", film_formats=["Dolby Cinema"])]
+                ),
+            ],
+        )
+        theatre = {
+            "name": "Lincoln Square",
+            "address": "1998 Broadway",
+            "distanceMiles": 0.4,
+            "movies": [fandango.normalize_movie(raw_movie)],
+        }
+        request = {
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "get_location_and_movie_info",
+                "arguments": {
+                    "zip_code": "10023",
+                    "start_date": "2026-08-04",
+                    "format_query": "IMAX",
+                },
+            },
+        }
+        with (
+            patch.object(search, "us_today", return_value=date(2026, 7, 1)),
+            patch.object(
+                search,
+                "resolve_search_location",
+                return_value=("10023", (40.77, -73.98), "New York, NY 10023"),
+            ),
+            patch.object(
+                search, "fandango_theatres_by_date", return_value={"2026-08-04": [theatre]}
+            ),
+        ):
+            response = self.client.post("/mcp", headers=self.request_headers(), json=request)
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["result"]
+        self.assertFalse(result["isError"])
+        self.assertEqual(
+            result["structuredContent"]["movies"][0]["formats"],
+            ["IMAX", "IMAX 70mm", "IMAX with Laser"],
+        )
+
+    @patch.object(search, "find_seat_matches", return_value=sample_search_result())
     def test_client_can_call_the_tool_and_receive_structured_ticket_options(
         self, find_seat_matches
     ):
@@ -221,16 +310,18 @@ class McpProtocolTests(unittest.TestCase):
         shared = decode_share_link(option["seatMapUrl"].rsplit("/", 1)[1])
         self.assertEqual(shared.showtime, "showtime-123")
         self.assertEqual(shared.seat_grid, "10:5,10:6,10:7,11:5,11:6,11:7")
-        search = find_seat_matches.call_args.args[0]
-        self.assertEqual(search.seat_grid, "10:5,10:6,10:7,11:5,11:6,11:7")
-        self.assertEqual(search.requested_format, "IMAX,IMAX 70mm")
+        self.assertEqual(shared.ticket, "https://tickets.fandango.com/order")
+        self.assertEqual(shared.address, "1 Main St")
+        self.assertEqual(shared.amenities, "IMAX with Laser")
+        passed_search = find_seat_matches.call_args.args[0]
+        self.assertEqual(passed_search.seat_grid, "10:5,10:6,10:7,11:5,11:6,11:7")
+        self.assertEqual(passed_search.requested_format, "IMAX,IMAX 70mm")
+        self.assertFalse(find_seat_matches.call_args.kwargs["include_layout"])
 
     @patch.object(
-        server.application,
+        search,
         "find_seat_matches",
-        side_effect=HTTPException(
-            status_code=400, detail="Latest time must be on or after earliest time."
-        ),
+        side_effect=InputError("Latest time must be on or after earliest time."),
     )
     def test_expected_search_errors_reach_the_model_without_logging_a_crash(
         self, _find_seat_matches
@@ -260,13 +351,14 @@ class McpProtocolTests(unittest.TestCase):
             "Latest time must be on or after earliest time.", result["content"][0]["text"]
         )
 
-    @patch.object(server, "seat_map")
+    @patch.object(search, "seat_map")
     @patch.object(
-        server,
+        search,
         "seat_map_match",
         return_value=sample_search_result()["matches"][0]["seatMap"],
     )
     def test_client_receives_an_image_and_structured_seat_map_fallback(self, _match, _seat_map):
+        _seat_map.uncached.return_value = seat_map([seat("H10", 0, 1, 0)])
         request = {
             "jsonrpc": "2.0",
             "id": 3,
@@ -286,23 +378,67 @@ class McpProtocolTests(unittest.TestCase):
         self.assertTrue(base64.b64decode(result["content"][0]["data"]).startswith(b"\x89PNG"))
         self.assertIn("Best matching group: H10-H11", result["content"][1]["text"])
         self.assertEqual(result["structuredContent"]["matchingGroups"], [["H10", "H11"]])
-        _match.assert_called_once_with(_seat_map.uncached.return_value, 2, [(6, 6), (6, 7)], True)
+        _match.assert_called_once_with(
+            _seat_map.uncached.return_value,
+            2,
+            frozenset({(6, 6), (6, 7)}),
+            True,
+            require_match=True,
+        )
 
     def test_an_invalid_seat_map_url_asks_for_the_exact_link(self):
-        request = {
-            "jsonrpc": "2.0",
-            "id": 4,
-            "method": "tools/call",
-            "params": {
-                "name": "show_movie_seat_map",
-                "arguments": {"seat_map_url": "https://movieseatfinder.com/s/not-a-link"},
-            },
-        }
-        response = self.client.post("/mcp", headers=self.request_headers(), json=request)
+        for bad_url in ("https://movieseatfinder.com/s/not-a-link", "https://evil.test/s/abc"):
+            with self.subTest(bad_url=bad_url):
+                request = {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "show_movie_seat_map",
+                        "arguments": {"seat_map_url": bad_url},
+                    },
+                }
+                response = self.client.post("/mcp", headers=self.request_headers(), json=request)
+                result = response.json()["result"]
+                self.assertTrue(result["isError"])
+                self.assertIn("That seatMapUrl is invalid", result["content"][0]["text"])
 
-        result = response.json()["result"]
-        self.assertTrue(result["isError"])
-        self.assertIn("That seatMapUrl is invalid", result["content"][0]["text"])
+
+class SeatMapVisualTests(unittest.TestCase):
+    def test_svg_groups_seat_glows_and_renders_fallback_screen(self):
+        layout = {
+            "width": 100,
+            "height": 80,
+            "seats": [
+                {
+                    "id": "A1",
+                    "matched": True,
+                    "status": "A",
+                    "type": "wheelchair",
+                    "x": 20,
+                    "y": 20,
+                    "width": 8,
+                    "height": 8,
+                },
+                {
+                    "id": "A2",
+                    "matched": False,
+                    "status": "A",
+                    "type": "companion",
+                    "x": 32,
+                    "y": 20,
+                    "width": 8,
+                    "height": 8,
+                },
+            ],
+        }
+        svg = render_seat_map_svg(
+            layout, available_count=2, total_count=2, accessible_seats_excluded=False
+        )
+        self.assertIn("SCREEN", svg)
+        self.assertIn("Accessible", svg)
+        self.assertEqual(svg.count('filter="url(#seat-glow)"'), 1)
+        self.assertTrue(render_svg_png(svg).startswith(b"\x89PNG"))
 
 
 class CompactSearchResultsTests(unittest.TestCase):

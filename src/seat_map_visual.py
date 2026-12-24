@@ -3,7 +3,7 @@
 import base64
 import math
 import re
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from resvg import render, usvg
@@ -14,9 +14,13 @@ OUTPUT_SCALE = 2
 CANVAS_WIDTH = 642
 CONTENT_WIDTH = 620
 WRAPPER_PADDING = 10
+BORDER = 1
+INNER_OFFSET = WRAPPER_PADDING + BORDER
 
-_FONT_PATH = Path(__file__).with_name("assets") / "inter-variable.ttf"
-_RENDER_STATE = threading.local()
+_FONT_PATH = Path(__file__).with_name("fonts") / "inter-variable.ttf"
+# `resvg`'s `usvg.Options` is thread-bound (PyO3 unsendable); one worker thread loads the font once.
+_RENDER_POOL = ThreadPoolExecutor(max_workers=1)
+_RENDER_OPTIONS = None
 TITLE_TEXT_STYLE = (
     "fill:#f1f5f9;font-family:'Inter Variable',sans-serif;font-size:11px;font-weight:850"
 )
@@ -35,12 +39,12 @@ SCREEN_TEXT_STYLE = (
 
 
 def _render_options():
-    options = getattr(_RENDER_STATE, "options", None)
-    if options is None:
+    global _RENDER_OPTIONS
+    if _RENDER_OPTIONS is None:
         options = usvg.Options.default()
         options.load_font_file(str(_FONT_PATH))
-        _RENDER_STATE.options = options
-    return options
+        _RENDER_OPTIONS = options
+    return _RENDER_OPTIONS
 
 
 def _embedded_svg(svg):
@@ -48,7 +52,7 @@ def _embedded_svg(svg):
     return f"data:image/svg+xml;base64,{encoded}"
 
 
-def _seat_svg(seat, stroke_width, accessible_seats_excluded):
+def _seat_paths(seat, stroke_width, accessible_seats_excluded):
     x = seat["x"]
     y = seat["y"]
     width = seat["width"]
@@ -92,15 +96,15 @@ def _seat_svg(seat, stroke_width, accessible_seats_excluded):
         f"V{y + top_radius:g} Q{x:g},{y:g} {x + top_radius:g},{y:g} Z"
     )
     glow = (
-        f'<path d="{seat_path}" fill="{glow_fill}" stroke="{glow_fill}" stroke-width="{stroke_width * 4:g}" '
-        f'filter="url(#seat-glow)"/>'
+        f'<path d="{seat_path}" fill="{glow_fill}" stroke="{glow_fill}" '
+        f'stroke-width="{stroke_width * 4:g}"/>'
         if glow_fill
         else ""
     )
-    return (
-        glow + f'<path d="{seat_path}" fill="{fill}" stroke="{stroke}" '
-        f'stroke-width="{stroke_width:g}"/>'
+    seat_node = (
+        f'<path d="{seat_path}" fill="{fill}" stroke="{stroke}" stroke-width="{stroke_width:g}"/>'
     )
+    return glow, seat_node
 
 
 def _row_labels_svg(seats):
@@ -147,7 +151,7 @@ def _legend_svg(accessible_seats_excluded):
         ]
     )
     gap = 7
-    cursor = WRAPPER_PADDING + 1
+    cursor = INNER_OFFSET
     nodes = []
     for label, fill, stroke in items:
         nodes.append(_legend_item(cursor, label, fill, stroke))
@@ -166,13 +170,22 @@ def render_seat_map_svg(layout, available_count, total_count, accessible_seats_e
     layout_aspect = layout_width / layout_height
     stage_width = CONTENT_WIDTH
     stage_height = max(stage_width / layout_aspect, 150)
-    stage_x = WRAPPER_PADDING + 1
+    stage_x = INNER_OFFSET
     screen_y = 29
     stage_y = 29 if background_svg else 57
     legend_y = stage_y + stage_height + 8
-    canvas_height = math.ceil(legend_y + 12 + WRAPPER_PADDING + 1)
+    canvas_height = math.ceil(legend_y + 12 + INNER_OFFSET)
     stroke_width = max(layout_width / CONTENT_WIDTH, 0.01)
-    seat_nodes = "".join(_seat_svg(seat, stroke_width, accessible_seats_excluded) for seat in seats)
+
+    glow_nodes = []
+    seat_nodes = []
+    for seat in seats:
+        glow, seat_node = _seat_paths(seat, stroke_width, accessible_seats_excluded)
+        if glow:
+            glow_nodes.append(glow)
+        seat_nodes.append(seat_node)
+    glow_layer = f'<g filter="url(#seat-glow)">{"".join(glow_nodes)}</g>' if glow_nodes else ""
+
     background_node = (
         f'<image x="0" y="0" width="{layout_width:g}" height="{layout_height:g}" '
         f'preserveAspectRatio="none" href="{_embedded_svg(background_svg)}"/>'
@@ -195,7 +208,7 @@ def render_seat_map_svg(layout, available_count, total_count, accessible_seats_e
     output_height = canvas_height * OUTPUT_SCALE
     stage_fill = "#0b1220" if background_svg else "url(#stage)"
 
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{output_width}" height="{output_height}" viewBox="0 0 {CANVAS_WIDTH} {canvas_height}">
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{output_width}" height="{output_height}" viewBox="0 0 {CANVAS_WIDTH} {canvas_height}">
       <defs>
         <linearGradient id="stage" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stop-color="#182334"/><stop offset="1" stop-color="#0b1220"/>
@@ -212,27 +225,30 @@ def render_seat_map_svg(layout, available_count, total_count, accessible_seats_e
         <linearGradient id="matched-accessible-glow" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0.49" stop-color="rgba(239,68,68,.66)"/><stop offset="0.51" stop-color="rgba(59,130,246,.66)"/>
         </linearGradient>
-        <filter id="seat-glow" x="-60%" y="-60%" width="220%" height="220%">
+        <filter id="seat-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="{layout_width:g}" height="{layout_height:g}">
           <feGaussianBlur stdDeviation="{glow_blur:g}"/>
         </filter>
         <clipPath id="stage-clip"><rect x="{stage_x:g}" y="{stage_y:g}" width="{stage_width:g}" height="{stage_height:g}" rx="12"/></clipPath>
       </defs>
-      <rect x="0.5" y="0.5" width="641" height="{canvas_height - 1}" rx="22" fill="#111827" stroke="#475569" stroke-opacity=".72"/>
-      <text x="11" y="20" style="{TITLE_TEXT_STYLE}">Live Fandango seat map</text>
-      <text x="631" y="20" style="{COUNT_TEXT_STYLE}" text-anchor="end">{available_count} available / {total_count} total</text>
+      <rect x="0.5" y="0.5" width="{CANVAS_WIDTH - BORDER}" height="{canvas_height - BORDER}" rx="22" fill="#111827" stroke="#475569" stroke-opacity=".72"/>
+      <text x="{INNER_OFFSET}" y="20" style="{TITLE_TEXT_STYLE}">Live Fandango seat map</text>
+      <text x="{CANVAS_WIDTH - INNER_OFFSET}" y="20" style="{COUNT_TEXT_STYLE}" text-anchor="end">{available_count} available / {total_count} total</text>
       <rect x="{stage_x:g}" y="{stage_y:g}" width="{stage_width:g}" height="{stage_height:g}" rx="12" fill="{stage_fill}" stroke="#64748b" stroke-opacity=".5"/>
       {screen_node}
       <g clip-path="url(#stage-clip)">
         <svg x="{stage_x:g}" y="{stage_y:g}" width="{stage_width:g}" height="{stage_height:g}" viewBox="0 0 {layout_width:g} {layout_height:g}" preserveAspectRatio="none">
-          {background_node}{seat_nodes}{_row_labels_svg(seats)}
+          {background_node}{glow_layer}{"".join(seat_nodes)}{_row_labels_svg(seats)}
         </svg>
       </g>
       <g transform="translate(0 {legend_y:g})">{legend}</g>
     </svg>'''
-    return svg
+
+
+def _rasterize(svg):
+    tree = usvg.Tree.from_str(svg, _render_options())
+    return bytes(render(tree, (1, 0, 0, 0, 1, 0)))
 
 
 def render_svg_png(svg):
     """Rasterize an MCP seat-map SVG."""
-    tree = usvg.Tree.from_str(svg, _render_options())
-    return bytes(render(tree, (1, 0, 0, 0, 1, 0)))
+    return _RENDER_POOL.submit(_rasterize, svg).result()

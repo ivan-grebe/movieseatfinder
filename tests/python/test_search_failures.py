@@ -3,19 +3,19 @@ from datetime import date
 from unittest.mock import patch
 
 import requests
-from fandango_payloads import seat, seat_map
 from fastapi.testclient import TestClient
 
-from src import application, fandango
+from src import application, fandango, search
+from tests.python.fandango_payloads import seat, seat_map
 
 
 class SearchFailureTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(application, "us_today", return_value=date(2026, 7, 1)))
+        self.enterContext(patch.object(search, "us_today", return_value=date(2026, 7, 1)))
         self.client = TestClient(application.app)
         self.params = {"zip": "10001", "radius": 25, "movie": "Test Movie"}
         self.location = self.enterContext(
-            patch.object(application, "api_search_location", return_value=("10001", (0, 0), "Test"))
+            patch.object(search, "resolve_location", return_value=("10001", (0, 0), "Test"))
         )
 
     def test_a_past_date_is_rejected(self):
@@ -62,8 +62,8 @@ class SearchFailureTests(unittest.TestCase):
             (theatre, {**showtime, "showtimeHashCode": code}) for code in ("first", "second")
         ]
         with (
-            patch.object(application, "collect_candidate_showtimes", return_value=candidates),
-            patch.object(application, "seat_map", side_effect=check),
+            patch.object(search, "collect_candidate_showtimes", return_value=candidates),
+            patch.object(search, "seat_map", side_effect=check),
         ):
             return self.client.get("/api/search", params=self.params)
 

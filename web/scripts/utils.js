@@ -57,7 +57,11 @@ export function debounce(fn, ms) {
 export async function getJson(url, signal) {
   const response = await fetch(url, {
     signal: signal,
-  }).catch(() => {
+  }).catch((error) => {
+    if (signal?.aborted || error?.name === "AbortError") {
+      throw error;
+    }
+
     throw new Error("Couldn't reach the search service. Check your connection and try again.");
   });
   const data = await response.json().catch(() => {

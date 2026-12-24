@@ -9,17 +9,18 @@ from urllib.parse import urlsplit
 import requests
 from cachetools import TLRUCache, cached
 
-from .location import HTTP_SESSION, filter_theatres_within_radius
+from .location import filter_theatres_within_radius, http_session
 
 FANDANGO_USER_AGENT = "Mozilla/5.0 MovieSeatFinder/1.0"
 FANDANGO_ORIGIN = "https://www.fandango.com"
+FANDANGO_POSTER_PREFIX = "https://images.fandango.com/"
 # Fandango payloads are untyped JSON, so a missing or reshaped field surfaces as one of these.
 UPSTREAM_ERRORS = (requests.RequestException, KeyError, AttributeError, TypeError)
-
 
 CACHE_SECONDS = 300
 # Long enough for callers already waiting on a failed fetch to share its error.
 FAILURE_CACHE_SECONDS = 2
+THEATRE_FETCH_POOL = ThreadPoolExecutor(max_workers=16)
 
 
 class UpstreamFailure:
@@ -64,7 +65,7 @@ def upstream_cache(maxsize):
 
 
 def fandango_json(path, params=None, referer="https://www.fandango.com/movie-theaters"):
-    response = HTTP_SESSION.get(
+    response = http_session().get(
         f"{FANDANGO_ORIGIN}{path}",
         params=params,
         headers={
@@ -89,6 +90,10 @@ def safe_fandango_url(value):
     if parts.netloc not in {"www.fandango.com", "tickets.fandango.com"}:
         return ""
     return value
+
+
+def safe_poster_url(value):
+    return value if value.startswith(FANDANGO_POSTER_PREFIX) else ""
 
 
 def clean_title(value):
@@ -176,6 +181,9 @@ FORMAT_AMENITY_TERMS = (
     "35mm",
     "70mm",
 )
+FORMAT_AMENITY_PATTERN = re.compile(
+    r"\b(?:" + "|".join(re.escape(term) for term in FORMAT_AMENITY_TERMS) + r")\b"
+)
 FORMAT_PRIORITY = (
     "dolby cinema",
     "4dx",
@@ -192,19 +200,41 @@ FORMAT_PRIORITY = (
 )
 
 
-def is_format_amenity(value):
-    normalized = normalized_text(canonical_format_label(value))
-    return any(re.search(rf"\b{re.escape(term)}\b", normalized) for term in FORMAT_AMENITY_TERMS)
+def group_amenity_names(group):
+    return [clean_title(item["name"]) for item in group["amenities"]]
 
 
-def showtime_format(format_header, group, showtime):
-    """Resolve Fandango's overlapping format fields to one public label."""
-    showtime_names = [clean_title(item["filterName"]) for item in showtime["filmFormat"]]
-    amenity_names = [part.strip() for part in clean_title(group["amenityString"]).split(",")]
+def _group_format_context(format_header, group, amenity_text=None):
+    """Precompute group-level format evidence once per amenity group."""
+    if amenity_text is None:
+        amenity_text = clean_title(group["amenityString"])
+    amenity_names = [part.strip() for part in amenity_text.split(",")]
     amenity_names.extend(group_amenity_names(group))
-    evidence = [*showtime_names, format_header, *amenity_names]
+    header_label = canonical_format_label(format_header)
+    base_labels = {normalized_text(header_label): header_label}
+    fallback_amenity = ""
+    for name in amenity_names:
+        label = canonical_format_label(name)
+        normalized = normalized_text(label)
+        base_labels[normalized] = label
+        if not fallback_amenity and FORMAT_AMENITY_PATTERN.search(normalized):
+            fallback_amenity = label
+    return header_label, base_labels, fallback_amenity
+
+
+def showtime_format(format_header, group, showtime, _group_context=None):
+    """Resolve Fandango's overlapping format fields to one public label."""
+    header_label, base_labels, fallback_amenity = (
+        _group_context
+        if _group_context is not None
+        else _group_format_context(format_header, group)
+    )
+    showtime_labels = [
+        canonical_format_label(item["filterName"]) for item in showtime["filmFormat"]
+    ]
     labels_by_name = {
-        normalized_text(label): label for label in map(canonical_format_label, evidence)
+        **{normalized_text(label): label for label in showtime_labels},
+        **base_labels,
     }
     if "imax 70mm" in labels_by_name:
         return "IMAX 70mm"
@@ -219,16 +249,14 @@ def showtime_format(format_header, group, showtime):
         if preferred in labels_by_name:
             return labels_by_name[preferred]
 
-    for name in showtime_names:
-        label = canonical_format_label(name)
+    for label in showtime_labels:
         if normalized_text(label) not in GENERIC_FORMAT_NAMES:
             return label
 
-    for name in amenity_names:
-        if is_format_amenity(name):
-            return canonical_format_label(name)
+    if fallback_amenity:
+        return fallback_amenity
 
-    return canonical_format_label(format_header)
+    return header_label
 
 
 def amenity_groups(movie):
@@ -243,21 +271,12 @@ def amenity_groups(movie):
                 yield format_name, group
 
 
-def group_amenity_names(group):
-    return [clean_title(item["name"]) for item in group["amenities"]]
-
-
-def group_formats(format_name, group):
-    """The resolved format labels exposed by a single amenity group."""
-    return {showtime_format(format_name, group, showtime) for showtime in group["showtimes"]}
-
-
 def fandango_theatres(zip_code, radius, origin, show_date=None):
     """Theatres within radius of origin, nearest first.
 
     Fandango only searches by ZIP, so this over-fetches around the ZIP and
-    filters to the exact circle locally. The raw payload is cached without the
-    origin so nearby searches share it.
+    filters to the exact circle locally. The normalized payload is cached without
+    the origin so nearby searches share it.
     """
     fetch_radius = min(max(radius * 2, 25), 100)
     theatres = _fetch_fandango_theatres(zip_code, fetch_radius, show_date)
@@ -266,16 +285,25 @@ def fandango_theatres(zip_code, radius, origin, show_date=None):
 
 def fandango_theatres_by_date(zip_code, radius, dates, origin):
     """Fetch (and cache) theatre+showtime payloads for many dates in parallel."""
-    with ThreadPoolExecutor(max_workers=min(8, len(dates))) as executor:
-        theatres = executor.map(
-            lambda show_date: fandango_theatres(zip_code, radius, origin, show_date), dates
-        )
-        return dict(zip(dates, theatres, strict=True))
+    if len(dates) == 1:
+        return {dates[0]: fandango_theatres(zip_code, radius, origin, dates[0])}
+    futures = [
+        THEATRE_FETCH_POOL.submit(fandango_theatres, zip_code, radius, origin, show_date)
+        for show_date in dates
+    ]
+    try:
+        return {
+            show_date: future.result() for show_date, future in zip(dates, futures, strict=True)
+        }
+    except BaseException:
+        for future in futures:
+            future.cancel()
+        raise
 
 
 @upstream_cache(maxsize=240)
 def _fetch_fandango_theatres(zip_code, radius, show_date):
-    radius_value = int(radius) if radius.is_integer() else radius
+    radius_value = int(radius) if float(radius).is_integer() else radius
     params = {"zipCode": zip_code, "radius": radius_value, "limit": 100}
     if show_date:
         params["date"] = show_date
@@ -283,15 +311,18 @@ def _fetch_fandango_theatres(zip_code, radius, show_date):
     theatres = []
     # With no theatres near the ZIP, Fandango sends an error payload without a theaters key.
     for theatre in data.get("theaters", []):
+        movies = [
+            normalized
+            for movie in theatre.get("movies", [])
+            if (normalized := normalize_movie(movie)) is not None
+        ]
         theatres.append(
             {
                 "name": theatre["name"],
                 "address": theatre["fullAddress"],
                 "latitude": theatre["geo"]["latitude"],
                 "longitude": theatre["geo"]["longitude"],
-                "rawMovies": [
-                    movie for movie in theatre.get("movies", []) if any(amenity_groups(movie))
-                ],
+                "movies": movies,
             }
         )
     return theatres
@@ -312,7 +343,7 @@ def format_rating(rating):
 
 def movie_meta(movie):
     return {
-        "poster": movie["poster"]["size"]["300"],
+        "poster": safe_poster_url(movie["poster"]["size"]["300"]),
         "rating": format_rating(movie["rating"]),
         "runtime": format_runtime(movie["runtime"]),
         "genres": movie["genres"][:2],
@@ -327,31 +358,41 @@ def display_showtime_time(value):
     return f"{hour}:{minute:02d} {suffix}"
 
 
-def normalize_showtimes(movies):
-    normalized = []
-    for movie in movies:
-        movie_title = clean_title(movie["title"])
-        meta = movie_meta(movie)
-        for format_name, group in amenity_groups(movie):
-            amenity_text = clean_title(group["amenityString"])
-            for showtime in group["showtimes"]:
-                if showtime["type"] != "available" or showtime["expired"]:
-                    continue
-                show_date, show_time = showtime["ticketingDate"].split("+", 1)
-                normalized.append(
-                    {
-                        "movieTitle": movie_title,
-                        "date": show_date,
-                        "time": show_time,
-                        "displayTime": display_showtime_time(show_time),
-                        "format": showtime_format(format_name, group, showtime),
-                        "amenities": amenity_text,
-                        "showtimeHashCode": showtime["showtimeHashCode"],
-                        "ticketUrl": showtime["ticketingJumpPageURL"],
-                        **meta,
-                    }
-                )
-    return normalized
+def normalize_movie(movie):
+    """Normalize one Fandango movie to its available reserved-seating showtimes and formats."""
+    title = clean_title(movie["title"])
+    meta = movie_meta(movie)
+    formats = set()
+    showtimes = []
+    for format_name, group in amenity_groups(movie):
+        amenity_text = clean_title(group["amenityString"])
+        group_context = _group_format_context(format_name, group, amenity_text)
+        for showtime in group["showtimes"]:
+            if showtime["type"] != "available" or showtime["expired"]:
+                continue
+            resolved_format = showtime_format(format_name, group, showtime, group_context)
+            formats.add(resolved_format)
+            show_date, show_time = showtime["ticketingDate"].split("+", 1)
+            showtimes.append(
+                {
+                    "movieTitle": title,
+                    "date": show_date,
+                    "time": show_time,
+                    "displayTime": display_showtime_time(show_time),
+                    "format": resolved_format,
+                    "amenities": amenity_text,
+                    "showtimeHashCode": showtime["showtimeHashCode"],
+                    "ticketUrl": safe_fandango_url(showtime["ticketingJumpPageURL"]),
+                    **meta,
+                }
+            )
+    if not showtimes:
+        return None
+    return {
+        "title": title,
+        "formats": sorted(formats),
+        "showtimes": showtimes,
+    }
 
 
 @upstream_cache(maxsize=200)

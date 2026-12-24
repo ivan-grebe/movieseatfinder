@@ -12,19 +12,24 @@ permissions:
 
 jobs:
   lint:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.10"
+          enable-cache: true
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          cache: "npm"
       - name: Install linters
         run: |
-          python -m pip install uv==0.12.10
           uv sync --locked --extra dev
           npm ci
       - name: Check Python
@@ -32,7 +37,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: Find dead Python code
-        run: uv run vulture src/ --ignore-decorators "@app.*,@movie_seat_mcp.*" --min-confidence 60
+        run: uv run vulture
       - name: Lint JavaScript
         run: npm run lint
       - name: Check formatting
@@ -45,20 +50,25 @@ jobs:
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.10"
+          enable-cache: true
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: "22"
+          node-version: 22
+          cache: "npm"
       - name: Install project
         run: |
-          python -m pip install uv==0.12.10
           uv sync --locked --extra test
+          npm ci
       - name: Build frontend
-        run: npm ci && npm run build
+        run: npm run build
       - name: Run Python tests
-        run: uv run python -m unittest discover -s tests -v
+        run: uv run python -m unittest discover -s tests/python -v
         env:
           # The nightly run also checks that Fandango's live API still matches what we parse.
           LIVE_UPSTREAM_TESTS: ${{ github.event_name == 'schedule' && '1' || '' }}

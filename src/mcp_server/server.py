@@ -4,7 +4,6 @@ import json
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from fastapi import HTTPException
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
@@ -13,23 +12,26 @@ from mcp_types import Annotations, CallToolResult, TextContent
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
-from .. import application
-from ..application import (
+from .. import search as seat_search
+from ..location import ZIP_CODE_PATTERN
+from ..search import (
     MAX_ADJACENT_SEATS,
     MAX_RADIUS_MILES,
+    PUBLIC_SITE_URL,
     Area,
+    InputError,
     RequiredShortText,
     Search,
+    SearchError,
     ShortText,
     TimeText,
 )
-from ..fandango import UPSTREAM_ERRORS, seat_map
 from ..seat_map_visual import render_seat_map_svg, render_svg_png
-from ..seat_matching import GRID_SIZE, parse_seat_grid, seat_map_match
-from ..share_links import decode_share_link, encode_share_link
+from ..seat_matching import GRID_CELL_COUNT, GRID_SIZE
+from ..share_links import encode_share_link
 from .browser_page import BrowserPageMiddleware
 
-SHARE_URL_PREFIX = "https://movieseatfinder.com/s/"
+SHARE_URL_PREFIX = f"{PUBLIC_SITE_URL}/s/"
 # Above this many movies, discovery gives each movie's theatre count instead of its theatre names.
 MOVIE_THEATRE_NAME_LIMIT = 5
 
@@ -70,10 +72,10 @@ class SeatMapOutput(BaseModel):
     date: str
     time: str
     format: str
-    best_group: list[str] = Field(alias="bestGroup")
-    matching_groups: list[list[str]] = Field(alias="matchingGroups")
-    available_seat_count: int = Field(alias="availableSeatCount")  # noqa
-    total_seat_count: int = Field(alias="totalSeatCount")  # noqa
+    bestGroup: list[str]
+    matchingGroups: list[list[str]]
+    availableSeatCount: int
+    totalSeatCount: int
 
 
 def internal_seat_grid(seat_region, seat_cells):
@@ -91,7 +93,9 @@ def internal_seat_grid(seat_region, seat_cells):
             for column in range(seat_region.column_min, seat_region.column_max + 1)
         ]
     else:
-        cells = [tuple(int(value) for value in cell.split(":")) for cell in seat_cells]
+        cells = list(
+            dict.fromkeys(tuple(int(value) for value in cell.split(":")) for cell in seat_cells)
+        )
     return ",".join(f"{row - 1}:{column - 1}" for row, column in cells)
 
 
@@ -101,13 +105,6 @@ def tool_result(data):
         content=[TextContent(text=json.dumps(data, ensure_ascii=False, separators=(",", ":")))],
         structuredContent=data,
     )
-
-
-def _public_error(error):
-    detail = error.detail
-    if isinstance(detail, dict):
-        return detail["error"]
-    return detail
 
 
 def compact_movie_info(result, area, movie_query, format_query):
@@ -145,13 +142,12 @@ def compact_movie_info(result, area, movie_query, format_query):
 
 
 def seat_map_url(match, search):
-    """A share link for one result: show_movie_seat_map reads it, and it opens the live map.
-
-    It carries only what the map needs, which keeps it short enough to copy between tool calls.
-    """
+    """A share link for one result: show_movie_seat_map reads it, and it opens the live map."""
     token = encode_share_link(
         {
+            "address": match["theatre"]["address"],
             "adjacentSeats": search.adjacent_seats,
+            "amenities": match["amenities"],
             "date": match["date"],
             "excludeAccessible": int(search.exclude_accessible),
             "format": match["format"],
@@ -159,6 +155,7 @@ def seat_map_url(match, search):
             "seatGrid": search.seat_grid,
             "showtime": match["showtimeHashCode"],
             "theatre": match["theatre"]["name"],
+            "ticket": match["ticketUrl"],
             "time": match["displayTime"],
         }
     )
@@ -279,13 +276,13 @@ movie_seat_mcp = MCPServer(
     title="Movie Seat Finder",
     description="Discover canonical movie options, then search live showtimes and adjacent available seats.",
     instructions=MCP_INSTRUCTIONS,
-    website_url="https://movieseatfinder.com",
+    website_url=PUBLIC_SITE_URL,
     version="0.7.0",
 )
 # Otherwise clients hold an idle notification stream open until the function times out.
 del movie_seat_mcp._lowlevel_server._request_handlers["subscriptions/listen"]
 
-ZipCode = Annotated[str, Field(pattern=r"^\d{5}$", description="Five-digit US ZIP code")]
+ZipCode = Annotated[str, Field(pattern=ZIP_CODE_PATTERN, description="Five-digit US ZIP code")]
 StartDate = Annotated[date, Field(description="First date, YYYY-MM-DD; today or later")]
 EndDate = Annotated[
     date | None,
@@ -330,11 +327,11 @@ def get_location_and_movie_info(
         theatre_query=theatre,
     )
     try:
-        result = application.location_movie_info(
+        result = seat_search.location_movie_info(
             area, movie_query=movie_query, format_query=format_query
         )
-    except HTTPException as error:
-        raise ToolError(_public_error(error)) from error
+    except SearchError as error:
+        raise ToolError(error.message) from error
     return tool_result(compact_movie_info(result, area, movie_query, format_query))
 
 
@@ -387,7 +384,7 @@ def find_movie_seats(
     seat_cells: Annotated[
         tuple[GridCell, ...],
         Field(
-            max_length=225,
+            max_length=GRID_CELL_COUNT,
             description="Seat cells for a shape that isn't a rectangle; otherwise leave empty",
         ),
     ] = (),
@@ -411,9 +408,9 @@ def find_movie_seats(
         sort=sort,
     )
     try:
-        result = application.find_seat_matches(search, page_size=5)
-    except HTTPException as error:
-        raise ToolError(_public_error(error)) from error
+        result = seat_search.find_seat_matches(search, page_size=5, include_layout=False)
+    except SearchError as error:
+        raise ToolError(error.message) from error
     return tool_result(compact_search_results(result, search))
 
 
@@ -436,26 +433,19 @@ def show_movie_seat_map(
     ],
 ) -> SeatMapOutput:
     """Refresh only the selected showtime and return its live layout as MCP image content."""
+    if not seat_map_url.startswith(SHARE_URL_PREFIX):
+        raise ToolError(
+            "That seatMapUrl is invalid. Copy it exactly from a find_movie_seats option."
+        )
+    token = seat_map_url.removeprefix(SHARE_URL_PREFIX)
     try:
-        shared = decode_share_link(seat_map_url.rsplit("/", 1)[-1])
-    except ValueError as error:
+        shared, seat_match = seat_search.load_shared_showtime(token, require_match=True)
+    except InputError as error:
         raise ToolError(
             "That seatMapUrl is invalid. Copy it exactly from a find_movie_seats option."
         ) from error
-    try:
-        raw_map = seat_map.uncached(shared.showtime)
-    except UPSTREAM_ERRORS as error:
-        raise ToolError("Fandango's seat map couldn't be loaded. Try again.") from error
-    seat_match = seat_map_match(
-        raw_map,
-        shared.adjacent_seats,
-        parse_seat_grid(shared.seat_grid),
-        shared.exclude_accessible,
-    )
-    if not seat_match:
-        raise ToolError(
-            "Those seats are no longer available for that showtime. Run find_movie_seats again."
-        )
+    except SearchError as error:
+        raise ToolError(error.message) from error
 
     best_group = seat_match["bestGroup"]
     if shared.exclude_accessible:
@@ -493,7 +483,7 @@ def show_movie_seat_map(
     )
     return CallToolResult(
         content=[image_content, TextContent(text=caption)],
-        structuredContent=output.model_dump(mode="json", by_alias=True),
+        structuredContent=output.model_dump(mode="json"),
     )
 
 

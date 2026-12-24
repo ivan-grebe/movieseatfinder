@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="movie-seat-finder-dark-4k.png" alt="Movie Seat Finder search form in dark mode" width="100%">
+  <img src="docs/preview.png" alt="Movie Seat Finder search form in dark mode" width="100%">
 </p>
 
 <h1 align="center">Movie Seat Finder</h1>
@@ -55,10 +55,11 @@ Authentication: None
 
 ```bash
 npm run build
-uv run python -m unittest discover -s tests -v
+uv run python -m unittest discover -s tests/python -v
 npm test
 uv run ruff check .
 uv run ruff format --check .
+uv run vulture
 npm run format:check
 npm run lint
 npm run knip

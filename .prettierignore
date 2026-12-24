@@ -1,0 +1,4 @@
+package-lock.json
+src/templates/
+src/dist/
+.venv/

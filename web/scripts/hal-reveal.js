@@ -9,7 +9,13 @@ export function initializeHalReveal() {
   const movieFields = movieGroup.querySelector(".grid");
   const guideBody = document.querySelector(".format-guide-body");
 
+  const desktopLayout = globalThis.matchMedia("(min-width: 981px)");
+
   function sizeImage() {
+    if (!desktopLayout.matches) {
+      return;
+    }
+
     const bottom = guideBody.getBoundingClientRect().bottom;
     const padding = Number.parseFloat(getComputedStyle(movieGroup).paddingBottom);
     const sectionPadding = Number.parseFloat(

@@ -11,7 +11,7 @@ MCP_BROWSER_PAGE = (Path(__file__).resolve().parents[1] / "templates" / "mcp.htm
 
 
 def _is_browser_navigation(scope):
-    if scope["method"] != "GET":
+    if scope["method"] not in {"GET", "HEAD"}:
         return False
     headers = Headers(scope=scope)
     return (
@@ -22,7 +22,7 @@ def _is_browser_navigation(scope):
 
 
 class BrowserPageMiddleware:
-    """Answer browser visits with the MCP info page, refuse other GETs, and pass on the rest."""
+    """Answer browser visits with the MCP info page, refuse other GET/HEADs, and pass on the rest."""
 
     def __init__(self, app):
         self.app = app
@@ -30,20 +30,12 @@ class BrowserPageMiddleware:
     async def __call__(self, scope, receive, send):
         if _is_browser_navigation(scope):
             response = HTMLResponse(
-                MCP_BROWSER_PAGE,
-                headers={
-                    "Cache-Control": "no-store",
-                    "Content-Security-Policy": (
-                        "default-src 'none'; style-src 'self'; script-src 'self'; "
-                        "font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"
-                    ),
-                    "Referrer-Policy": "no-referrer",
-                    "X-Content-Type-Options": "nosniff",
-                },
+                "" if scope["method"] == "HEAD" else MCP_BROWSER_PAGE,
+                headers={"Cache-Control": "no-store"},
             )
             await response(scope, receive, send)
             return
-        if scope["method"] == "GET":
+        if scope["method"] in {"GET", "HEAD"}:
             await Response(status_code=405, headers={"Allow": "POST"})(scope, receive, send)
             return
         await self.app(scope, receive, send)

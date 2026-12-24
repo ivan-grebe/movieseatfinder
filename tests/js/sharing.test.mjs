@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { compactShareUrl } from "../src/scripts/sharing.js";
+import { compactShareUrl } from "../../web/scripts/sharing.js";
 import { inflateSync } from "node:zlib";
 import test from "node:test";
 
@@ -63,11 +63,13 @@ test("showtime links preserve public metadata and seat preferences without searc
   assert.equal(params.get("showtime"), "showtime-123");
 });
 
-test("a sender ZIP is not required to share a showtime", () => {
-  assert.match(
-    new URL(
-      compactShareUrl("https://movieseatfinder.com/?adjacentSeats=2&excludeAccessible=1", match),
-    ).pathname,
-    /^\/s\//u,
+test("a sender ZIP is not required to share a showtime and empty seat grids are omitted", () => {
+  const compact = new URL(
+    compactShareUrl("https://movieseatfinder.com/?adjacentSeats=2&excludeAccessible=1", match),
   );
+  const decoded = inflateSync(Buffer.from(compact.pathname.slice(3), "base64url")).toString("utf8");
+  const params = new URLSearchParams(decoded);
+
+  assert.match(compact.pathname, /^\/s\//u);
+  assert.equal(params.has("seatGrid"), false);
 });
