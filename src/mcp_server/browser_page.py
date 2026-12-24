@@ -31,7 +31,7 @@ class BrowserPageMiddleware:
         if _is_browser_navigation(scope):
             response = HTMLResponse(
                 "" if scope["method"] == "HEAD" else MCP_BROWSER_PAGE,
-                headers={"Cache-Control": "no-store"},
+                headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"},
             )
             await response(scope, receive, send)
             return

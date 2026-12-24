@@ -164,6 +164,8 @@ class McpProtocolTests(unittest.TestCase):
 
         browser_get = self.client.get("/mcp", headers={"Accept": "text/html"})
         self.assertEqual(browser_get.status_code, 200)
+        self.assertEqual(browser_get.headers["x-robots-tag"], "noindex")
+        self.assertIn('<meta name="robots" content="noindex">', browser_get.text)
         self.assertIn("Movie Seat Finder MCP", browser_get.text)
 
         browser_head = self.client.head("/mcp", headers={"Accept": "text/html"})

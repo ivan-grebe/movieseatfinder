@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from src import application, search
+from src.share_links import encode_share_link
 from tests.python.fandango_payloads import (
     amenity_group,
     movie,
@@ -159,3 +160,59 @@ class RegionNoticeTests(unittest.TestCase):
     def test_dismissed_notice_stays_hidden(self):
         dismissed = {application.REGION_NOTICE_COOKIE: "1"}
         self.assertTrue(self.notice_hidden({"x-vercel-ip-country": "IN"}, dismissed))
+
+
+class SiteMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(application.app)
+
+    def test_poppy_manifest_advertises_the_mcp_server(self):
+        response = self.client.get("/.well-known/poppy.json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "public, max-age=3600")
+        body = response.json()
+        self.assertEqual(body["protocol_version"], "1.0")
+        self.assertEqual(body["organization"]["domain"], "movieseatfinder.com")
+        self.assertEqual(body["apis"][0]["type"], "mcp")
+        self.assertEqual(body["apis"][0]["url"], "https://movieseatfinder.com/mcp")
+
+    def test_static_metadata_endpoints_set_cache_headers_and_robots_rules(self):
+        robots = self.client.get("/robots.txt")
+        self.assertEqual(robots.status_code, 200)
+        self.assertIn("Disallow: /api/", robots.text)
+        self.assertIn("Disallow: /s/", robots.text)
+        self.assertEqual(robots.headers["cache-control"], "public, max-age=3600")
+
+        for path in ("/faq", "/llms.txt", "/sitemap.xml", "/site.webmanifest"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["cache-control"], "public, max-age=3600")
+
+    def test_shared_showtime_page_sets_noindex_and_escaped_social_preview(self):
+        token = encode_share_link(
+            {
+                "adjacentSeats": 2,
+                "date": "2026-08-04",
+                "excludeAccessible": 1,
+                "format": "IMAX",
+                "movie": 'The "Odyssey" <Test>',
+                "seatGrid": "",
+                "showtime": "showtime-123",
+                "theatre": "AMC Lincoln Square",
+                "time": "7:30 PM",
+            }
+        )
+        valid = self.client.get(f"/s/{token}")
+        self.assertEqual(valid.status_code, 200)
+        self.assertEqual(valid.headers["x-robots-tag"], "noindex")
+        self.assertIn(
+            "<title>The &quot;Odyssey&quot; &lt;Test&gt; · AMC Lincoln Square | Movie Seat Finder</title>",
+            valid.text,
+        )
+        self.assertIn("Tue, Aug 4 at 7:30 PM", valid.text)
+
+        invalid = self.client.get("/s/not-a-valid-token")
+        self.assertEqual(invalid.status_code, 200)
+        self.assertEqual(invalid.headers["x-robots-tag"], "noindex")
+        self.assertIn("<title>Movie Seat Finder</title>", invalid.text)

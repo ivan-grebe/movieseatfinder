@@ -1,10 +1,12 @@
 """Website routes and JSON API endpoints."""
 
+import html
 import json
 from contextlib import closing
 from datetime import date
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -42,9 +44,11 @@ from .search import (
     prepare_search,
     upstream_errors,
 )
+from .share_links import decode_share_link
 
 SITE_NAME = "Movie Seat Finder"
 SITE_DESCRIPTION = "Find real Fandango showtimes with reserved seating and preview live seat maps before you buy movie tickets."
+STATIC_METADATA_HEADERS = {"Cache-Control": "public, max-age=3600"}
 SRC_DIR = Path(__file__).resolve().parent
 WEB_DIR = SRC_DIR / "web"
 STATIC_DIR = SRC_DIR / "dist"
@@ -105,14 +109,36 @@ async def unexpected_exception_handler(request, exc):
     )
 
 
-def render_index(shared, show_region_notice=False):
+def render_index(
+    shared,
+    show_region_notice=False,
+    *,
+    title=SITE_NAME,
+    description=SITE_DESCRIPTION,
+    headers=None,
+):
     return HTMLResponse(
-        INDEX_TEMPLATE.replace(
-            "__SHARED_SEARCH_CLASS__", "shared-search shared-loading" if shared else ""
-        )
+        INDEX_TEMPLATE.replace("__PAGE_TITLE__", html.escape(title, quote=True))
+        .replace("__PAGE_DESCRIPTION__", html.escape(description, quote=True))
+        .replace("__SHARED_SEARCH_CLASS__", "shared-search shared-loading" if shared else "")
         .replace("__INITIAL_SUMMARY__", "Loading shared showtime…" if shared else "")
-        .replace("__REGION_NOTICE_OPEN__", " data-show" if show_region_notice else "")
+        .replace("__REGION_NOTICE_OPEN__", " data-show" if show_region_notice else ""),
+        headers=headers,
     )
+
+
+def shared_page_meta(token):
+    try:
+        shared = decode_share_link(token)
+    except ValueError:
+        return SITE_NAME, SITE_DESCRIPTION
+    nice_date = f"{shared.show_date:%a, %b} {shared.show_date.day}"
+    title = f"{shared.movie} · {shared.theatre} | {SITE_NAME}"
+    description = (
+        f"Live seat map for {shared.movie} ({shared.format}) at {shared.theatre} "
+        f"on {nice_date} at {shared.time}."
+    )
+    return title, description
 
 
 def should_show_region_notice(request):
@@ -135,8 +161,14 @@ def index_html():
 
 
 @app.get("/s/{token}", include_in_schema=False)
-def shared_showtime():
-    return render_index(shared=True)
+def shared_showtime(token: str):
+    title, description = shared_page_meta(token)
+    return render_index(
+        shared=True,
+        title=title,
+        description=description,
+        headers={"X-Robots-Tag": "noindex"},
+    )
 
 
 @app.get("/api/shared-showtime/{token}", include_in_schema=False)
@@ -171,7 +203,7 @@ def api_shared_showtime(token: str):
 @app.head("/faq", include_in_schema=False)
 @app.get("/faq", include_in_schema=False)
 def faq():
-    return HTMLResponse(FAQ_TEMPLATE)
+    return HTMLResponse(FAQ_TEMPLATE, headers=STATIC_METADATA_HEADERS)
 
 
 @app.get("/faq.html", include_in_schema=False)
@@ -186,17 +218,46 @@ def robots():
             [
                 "User-agent: *",
                 "Allow: /",
+                "Disallow: /api/",
+                "Disallow: /s/",
                 "",
                 f"Sitemap: {PUBLIC_SITE_URL}/sitemap.xml",
             ]
         )
-        + "\n"
+        + "\n",
+        headers=STATIC_METADATA_HEADERS,
     )
 
 
 @app.get("/llms.txt", include_in_schema=False)
 def llms_txt():
-    return PlainTextResponse(LLMS_TXT)
+    return PlainTextResponse(LLMS_TXT, headers=STATIC_METADATA_HEADERS)
+
+
+@app.get("/.well-known/poppy.json", include_in_schema=False)
+def poppy_manifest():
+    return JSONResponse(
+        {
+            "protocol_version": "1.0",
+            "organization": {
+                "name": SITE_NAME,
+                "domain": urlsplit(PUBLIC_SITE_URL).netloc,
+                "logo_uri": f"{PUBLIC_SITE_URL}/web-app-manifest-512x512.png",
+            },
+            "apis": [
+                {
+                    "type": "mcp",
+                    "url": f"{PUBLIC_SITE_URL}/mcp",
+                    "description": (
+                        "Discover nearby US movie showtimes and formats, find showtimes with "
+                        "enough adjacent available seats in a preferred auditorium area, and "
+                        "render live seat maps."
+                    ),
+                }
+            ],
+        },
+        headers=STATIC_METADATA_HEADERS,
+    )
 
 
 @app.get("/sitemap.xml", include_in_schema=False)
@@ -215,7 +276,7 @@ def sitemap():
   </url>
 </urlset>
 """
-    return Response(content=xml, media_type="application/xml")
+    return Response(content=xml, media_type="application/xml", headers=STATIC_METADATA_HEADERS)
 
 
 @app.get("/site.webmanifest", include_in_schema=False)
@@ -241,7 +302,8 @@ def webmanifest():
                     "type": "image/png",
                 },
             ],
-        }
+        },
+        headers=STATIC_METADATA_HEADERS,
     )
 
 
