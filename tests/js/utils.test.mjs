@@ -1,4 +1,4 @@
-import { addDays, createRunGuard, getJson } from "../../web/scripts/utils.js";
+import { addDays, createRunGuard, getJson } from "../../src/web/scripts/utils.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 

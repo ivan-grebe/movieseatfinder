@@ -2,15 +2,18 @@
 
 import math
 import re
-import threading
 from functools import lru_cache
 
-import requests
+import httpx2
 
 USER_AGENT = "MovieSeatFinder/1.0 (location lookup)"
 ZIP_CODE_PATTERN = r"^\d{5}$"
 EARTH_RADIUS_MILES = 3958.7613
-_HTTP_LOCAL = threading.local()
+# One thread-safe process-wide client with room for every seat-map and theatre worker.
+HTTP_CLIENT = httpx2.Client(
+    follow_redirects=True,
+    limits=httpx2.Limits(max_connections=48, max_keepalive_connections=32),
+)
 
 
 class ZipNotFoundError(ValueError):
@@ -19,16 +22,6 @@ class ZipNotFoundError(ValueError):
 
 class NoZipCodeError(ValueError):
     """The supplied coordinates do not resolve to a US ZIP code."""
-
-
-def http_session():
-    """Return a thread-local requests.Session for safe connection reuse across worker pools."""
-    session = getattr(_HTTP_LOCAL, "session", None)
-    if session is None:
-        session = requests.Session()
-        session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=16))
-        _HTTP_LOCAL.session = session
-    return session
 
 
 def distance_miles(lat1, lon1, lat2, lon2):
@@ -45,7 +38,7 @@ def distance_miles(lat1, lon1, lat2, lon2):
 @lru_cache(maxsize=512)
 def geocode_zip(zip_code):
     """Resolve stable ZIP metadata once per process instead of once per MCP step."""
-    response = http_session().get(
+    response = HTTP_CLIENT.get(
         f"https://api.zippopotam.us/us/{zip_code}",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
         timeout=20,
@@ -73,7 +66,7 @@ def reverse_geocode_zip(lat, lon):
 
 @lru_cache(maxsize=512)
 def _reverse_geocode_zip_cached(lat, lon):
-    response = http_session().get(
+    response = HTTP_CLIENT.get(
         "https://nominatim.openstreetmap.org/reverse",
         params={"format": "jsonv2", "lat": lat, "lon": lon, "zoom": 16},
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},

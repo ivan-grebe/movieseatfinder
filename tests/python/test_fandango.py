@@ -1,9 +1,12 @@
+"""Tests for Fandango URL allowlists, format normalization, caching, and live API contract."""
+
+import os
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-import requests
+import httpx2
 
 from src import fandango
 from tests.python.fandango_payloads import amenity_group, movie, showtime, theatre
@@ -64,17 +67,21 @@ class SeatMapAvailabilityTests(unittest.TestCase):
                 }
             ]
         }
+
         fandango._fetch_fandango_theatres.cache_clear()
         with patch.object(fandango, "fandango_json", return_value=payload):
             theatres = fandango._fetch_fandango_theatres("10001", 25, "2026-07-20")
 
         movies = theatres[0]["movies"]
         self.assertEqual([item["title"] for item in movies], ["Both"])
-        codes = [item["showtimeHashCode"] for item in movies[0]["showtimes"]]
-        self.assertEqual(codes, ["reserved"])
+        self.assertEqual(
+            [item["showtimeHashCode"] for item in movies[0]["showtimes"]], ["reserved"]
+        )
 
-    def upstream_status(self, status, body=""):
-        error = requests.HTTPError(response=Mock(status_code=status, text=body))
+    def fetch_seat_map_status(self, status, body=""):
+        request = httpx2.Request("GET", "https://www.fandango.com/napi/seatMap/test")
+        response = httpx2.Response(status, text=body, request=request)
+        error = httpx2.HTTPStatusError("upstream error", request=request, response=response)
         fandango.seat_map.cache_clear()
         with patch.object(fandango, "fandango_json", side_effect=error):
             return fandango.seat_map(f"showtime-{status}")
@@ -83,11 +90,11 @@ class SeatMapAvailabilityTests(unittest.TestCase):
         general_admission = '[{"id":"GeneralAdmissionShowtimeError"}]'
         for status, body in [(404, ""), (410, ""), (400, general_admission)]:
             with self.subTest(status=status):
-                self.assertEqual(self.upstream_status(status, body), {"seats": []})
+                self.assertEqual(self.fetch_seat_map_status(status, body), {"seats": []})
 
     def test_other_upstream_errors_still_fail(self):
-        with self.assertRaises(requests.HTTPError):
-            self.upstream_status(400, '[{"id":"BadRequest"}]')
+        with self.assertRaises(httpx2.HTTPStatusError):
+            self.fetch_seat_map_status(400, '[{"id":"BadRequest"}]')
 
 
 class UpstreamCacheTests(unittest.TestCase):
@@ -98,12 +105,12 @@ class UpstreamCacheTests(unittest.TestCase):
         def fetch(key):
             calls.append(key)
             time.sleep(0.2)
-            raise requests.Timeout("slow upstream")
+            raise httpx2.TimeoutException("slow upstream")
 
         def outcome(_):
             try:
                 fetch("same key")
-            except requests.Timeout:
+            except httpx2.TimeoutException:
                 return "failed"
             return "succeeded"
 
@@ -119,6 +126,26 @@ class UpstreamCacheTests(unittest.TestCase):
             patch.object(fandango.THEATRE_FETCH_POOL, "submit") as submit,
         ):
             result = fandango.fandango_theatres_by_date("10001", 25, ["2026-07-20"], (40, -75))
+
         self.assertEqual(result, {"2026-07-20": [{"name": "Cinema"}]})
         fetch.assert_called_once()
         submit.assert_not_called()
+
+
+@unittest.skipUnless(
+    os.environ.get("LIVE_UPSTREAM_TESTS"), "set LIVE_UPSTREAM_TESTS=1 to call Fandango"
+)
+class LiveFandangoIntegrationTests(unittest.TestCase):
+    """Contract check for the upstream endpoint used by production searches."""
+
+    def test_theatre_endpoint_returns_live_theatre_payloads(self):
+        payload = fandango.fandango_json(
+            "/napi/theaterswithshowtimes",
+            {"zipCode": "10001", "radius": 5, "limit": 5},
+        )
+        self.assertIsInstance(payload.get("theaters"), list)
+        self.assertGreater(len(payload["theaters"]), 0)
+        first = payload["theaters"][0]
+        self.assertTrue(first.get("name"))
+        self.assertIn("latitude", first["geo"])
+        self.assertIn("longitude", first["geo"])

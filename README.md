@@ -30,7 +30,7 @@ Requirements: Python 3.14+, [uv](https://docs.astral.sh/uv/), and Node.js 22+.
 ```bash
 git clone https://github.com/ivan-grebe/movieseatfinder.git
 cd movieseatfinder
-uv sync --extra test --extra dev
+uv sync --extra dev
 npm ci
 npm run build
 uv run uvicorn src.server:app --reload --host 127.0.0.1 --port 4173

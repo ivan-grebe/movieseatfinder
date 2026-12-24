@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { compactShareUrl } from "../../web/scripts/sharing.js";
+import { compactShareUrl } from "../../src/web/scripts/sharing.js";
 import { inflateSync } from "node:zlib";
 import test from "node:test";
 
@@ -22,6 +22,16 @@ const match = {
   ticketUrl: "",
 };
 
+function decodeShareUrl(shareUrl) {
+  const url = new URL(shareUrl);
+  const decoded = inflateSync(Buffer.from(url.pathname.slice(3), "base64url")).toString("utf8");
+
+  return {
+    params: new URLSearchParams(decoded),
+    pathname: url.pathname,
+  };
+}
+
 test("showtime links preserve public metadata and seat preferences without search location", () => {
   const url = new URL("https://movieseatfinder.com/");
 
@@ -35,41 +45,31 @@ test("showtime links preserve public metadata and seat preferences without searc
     movie: "Spirited Away — 千と千尋",
     privateNote: "must never be shared",
     radius: "25",
-    seatGrid: Array.from(
-      {
-        length: 225,
-      },
-      (_, i) => `${Math.floor(i / 15)}:${i % 15}`,
-    ).join(","),
+    seatGrid: Array.from({ length: 225 }, (_, i) => `${Math.floor(i / 15)}:${i % 15}`).join(","),
     startDate: "2026-10-18",
     zip: "10001",
   }).toString();
-  const compact = new URL(compactShareUrl(url.href, match));
-  const decoded = inflateSync(Buffer.from(compact.pathname.slice(3), "base64url")).toString("utf8");
-  const params = new URLSearchParams(decoded);
+  const { params } = decodeShareUrl(compactShareUrl(url.href, match));
 
-  assert.equal(params.has("lat"), false);
-  assert.equal(params.has("lon"), false);
-  assert.equal(params.has("privateNote"), false);
-  assert.equal(params.has("zip"), false);
-  assert.equal(params.has("radius"), false);
-  assert.equal(params.has("distanceMiles"), false);
+  for (const privateField of ["lat", "lon", "privateNote", "zip", "radius", "distanceMiles"]) {
+    assert.equal(params.has(privateField), false);
+  }
+
   assert.equal(params.get("theatre"), "Cinema");
   assert.equal(params.get("movie"), "Spirited Away — 千と千尋");
+  assert.equal(params.get("showtime"), "showtime-123");
+
   const bitmap = Buffer.from(params.get("seatGrid"), "base64url");
 
   assert.equal(bitmap.length, 29);
   assert.deepEqual([...bitmap], [...new Uint8Array(28).fill(255), 1]);
-  assert.equal(params.get("showtime"), "showtime-123");
 });
 
 test("a sender ZIP is not required to share a showtime and empty seat grids are omitted", () => {
-  const compact = new URL(
+  const { params, pathname } = decodeShareUrl(
     compactShareUrl("https://movieseatfinder.com/?adjacentSeats=2&excludeAccessible=1", match),
   );
-  const decoded = inflateSync(Buffer.from(compact.pathname.slice(3), "base64url")).toString("utf8");
-  const params = new URLSearchParams(decoded);
 
-  assert.match(compact.pathname, /^\/s\//u);
+  assert.match(pathname, /^\/s\//u);
   assert.equal(params.has("seatGrid"), false);
 });

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from resvg import render, usvg
 
-from .seat_matching import ACCESSIBLE_SEAT_TYPES
+from ..seat_matching import ACCESSIBLE_SEAT_TYPES
 
 OUTPUT_SCALE = 2
 CANVAS_WIDTH = 642

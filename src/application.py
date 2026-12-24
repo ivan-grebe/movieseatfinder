@@ -46,11 +46,12 @@ from .search import (
 SITE_NAME = "Movie Seat Finder"
 SITE_DESCRIPTION = "Find real Fandango showtimes with reserved seating and preview live seat maps before you buy movie tickets."
 SRC_DIR = Path(__file__).resolve().parent
+WEB_DIR = SRC_DIR / "web"
 STATIC_DIR = SRC_DIR / "dist"
-TEMPLATE_DIR = SRC_DIR / "templates"
+TEMPLATE_DIR = WEB_DIR / "templates"
 INDEX_TEMPLATE = (TEMPLATE_DIR / "index.html").read_text(encoding="utf-8")
 FAQ_TEMPLATE = (TEMPLATE_DIR / "faq.html").read_text(encoding="utf-8")
-LLMS_TXT = (SRC_DIR / "content" / "llms.txt").read_text(encoding="utf-8")
+LLMS_TXT = (WEB_DIR / "llms.txt").read_text(encoding="utf-8")
 # Fandango lists U.S. theatres only; these territories use U.S. ZIP codes too.
 US_COUNTRY_CODES = {"US", "PR", "GU", "VI", "AS", "MP"}
 REGION_NOTICE_COOKIE = "regionNoticeDismissed"

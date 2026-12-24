@@ -1,21 +1,22 @@
 """Fandango upstream client: cached theatre/seat-map fetches and showtime normalization."""
 
+import json
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache, wraps
 from urllib.parse import urlsplit
 
-import requests
+import httpx2
 from cachetools import TLRUCache, cached
 
-from .location import filter_theatres_within_radius, http_session
+from .location import HTTP_CLIENT, filter_theatres_within_radius
 
 FANDANGO_USER_AGENT = "Mozilla/5.0 MovieSeatFinder/1.0"
 FANDANGO_ORIGIN = "https://www.fandango.com"
 FANDANGO_POSTER_PREFIX = "https://images.fandango.com/"
 # Fandango payloads are untyped JSON, so a missing or reshaped field surfaces as one of these.
-UPSTREAM_ERRORS = (requests.RequestException, KeyError, AttributeError, TypeError)
+UPSTREAM_ERRORS = (httpx2.HTTPError, json.JSONDecodeError, KeyError, AttributeError, TypeError)
 
 CACHE_SECONDS = 300
 # Long enough for callers already waiting on a failed fetch to share its error.
@@ -65,7 +66,7 @@ def upstream_cache(maxsize):
 
 
 def fandango_json(path, params=None, referer="https://www.fandango.com/movie-theaters"):
-    response = http_session().get(
+    response = HTTP_CLIENT.get(
         f"{FANDANGO_ORIGIN}{path}",
         params=params,
         headers={
@@ -401,7 +402,7 @@ def seat_map(showtime_hash):
     has no map for, have none; a few theatres list general-admission showtimes as reserved."""
     try:
         return fandango_json(f"/napi/seatMap/{showtime_hash}", referer="https://www.fandango.com/")
-    except requests.HTTPError as error:
+    except httpx2.HTTPStatusError as error:
         response = error.response
         if response.status_code in {404, 410} or "GeneralAdmissionShowtimeError" in response.text:
             return {"seats": []}

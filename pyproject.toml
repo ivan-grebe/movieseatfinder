@@ -8,17 +8,14 @@ requires-python = ">=3.14"
 dependencies = [
     "cachetools>=7.1.0",
     "fastapi>=0.117.1",
+    "httpx2>=2.7.0",
     "mcp>=2.0.0,<3.0.0",
     "pydantic>=2.13.0",
-    "requests>=2.32.0",
     "resvg>=0.2.0,<0.3",
     "uvicorn>=0.35.0",
 ]
 
 [project.optional-dependencies]
-test = [
-    "httpx2>=2.7.0",
-]
 dev = [
     "ruff==0.16.4",
     "vulture==2.16",

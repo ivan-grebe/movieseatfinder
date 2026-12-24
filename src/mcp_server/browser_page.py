@@ -5,9 +5,9 @@ from pathlib import Path
 from starlette.datastructures import Headers
 from starlette.responses import HTMLResponse, Response
 
-MCP_BROWSER_PAGE = (Path(__file__).resolve().parents[1] / "templates" / "mcp.html").read_text(
-    encoding="utf-8"
-)
+MCP_BROWSER_PAGE = (
+    Path(__file__).resolve().parents[1] / "web" / "templates" / "mcp.html"
+).read_text(encoding="utf-8")
 
 
 def _is_browser_navigation(scope):

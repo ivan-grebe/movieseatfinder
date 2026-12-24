@@ -6,12 +6,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "esbuild web/scripts/app.js web/scripts/dither.js web/styles/styles.css --bundle --format=esm --minify --legal-comments=none --external:/*.woff2 --outdir=src/dist --entry-names=[name].bundle && node -e \"require('node:fs').cpSync('web/assets', 'src/dist', { recursive: true })\"",
+    "build": "esbuild src/web/scripts/app.js src/web/scripts/dither.js src/web/styles/styles.css --bundle --format=esm --minify --legal-comments=none --external:/*.woff2 --outdir=src/dist --entry-names=[name].bundle && node -e \"require('node:fs').cpSync('src/web/assets', 'src/dist', { recursive: true })\"",
     "test": "node --test tests/js/*.test.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "oxlint --deny-warnings web/scripts tests/js",
-    "lint:fix": "oxlint --fix web/scripts tests/js",
+    "lint": "oxlint --deny-warnings src/web/scripts tests/js",
+    "lint:fix": "oxlint --fix src/web/scripts tests/js",
     "knip": "knip --no-config-hints"
   },
   "devDependencies": {

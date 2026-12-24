@@ -1,4 +1,4 @@
 package-lock.json
-src/templates/
+src/web/templates/
 src/dist/
 .venv/

@@ -26,10 +26,10 @@ from ..search import (
     ShortText,
     TimeText,
 )
-from ..seat_map_visual import render_seat_map_svg, render_svg_png
 from ..seat_matching import GRID_CELL_COUNT, GRID_SIZE
 from ..share_links import encode_share_link
 from .browser_page import BrowserPageMiddleware
+from .seat_map_visual import render_seat_map_svg, render_svg_png
 
 SHARE_URL_PREFIX = f"{PUBLIC_SITE_URL}/s/"
 # Above this many movies, discovery gives each movie's theatre count instead of its theatre names.

@@ -1,5 +1,7 @@
 """Payloads shaped like Fandango's, with every field the app reads."""
 
+from src import fandango
+
 
 def seat(seat_id, row, column, x, status="A", kind="standard", left="", right=""):
     return {
@@ -17,6 +19,19 @@ def seat(seat_id, row, column, x, status="A", kind="standard", left="", right=""
     }
 
 
+def layout_seat(seat_id, x, y=50, *, matched=False, status="A", kind="standard"):
+    return {
+        "id": seat_id,
+        "matched": matched,
+        "status": status,
+        "type": kind,
+        "x": x,
+        "y": y,
+        "width": 8,
+        "height": 8,
+    }
+
+
 def seat_map(seats):
     return {
         "seats": seats,
@@ -25,7 +40,7 @@ def seat_map(seats):
         "backgroundHeight": 100,
         "mapOffsetX": 0,
         "mapOffsetY": 0,
-        "totalAvailableSeatCount": sum(seat["status"] == "A" for seat in seats),
+        "totalAvailableSeatCount": sum(item["status"] == "A" for item in seats),
         "totalSeatCount": len(seats),
     }
 
@@ -66,4 +81,13 @@ def theatre(name, latitude, longitude):
         "name": name,
         "fullAddress": f"1 Main St, {name}",
         "geo": {"latitude": latitude, "longitude": longitude},
+    }
+
+
+def normalized_theatre(name, raw_movies, *, address="1 Main St", distance=1):
+    return {
+        "name": name,
+        "address": address,
+        "distanceMiles": distance,
+        "movies": [fandango.normalize_movie(item) for item in raw_movies],
     }

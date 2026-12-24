@@ -3,7 +3,7 @@ import {
   pageOf,
   resortedResults,
   streamSearch,
-} from "../../web/scripts/result-stream.js";
+} from "../../src/web/scripts/result-stream.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -33,7 +33,7 @@ function makeMatch(
   };
 }
 
-function ndjsonResponse(events) {
+function splitNdjsonResponse(events) {
   const payload = `${events.map((event) => JSON.stringify(event)).join("\n")}\n`;
   const midpoint = Math.floor(payload.length / 2);
   const encoder = new TextEncoder();
@@ -55,6 +55,30 @@ function ndjsonResponse(events) {
       },
     }),
   );
+}
+
+async function completedStream(t, matches, params) {
+  const events = [
+    {
+      accessibleSeatsExcluded: true,
+      checkedShowtimes: matches.length,
+      type: "start",
+      zipCode: "10001",
+    },
+    ...matches.map((match, index) => ({
+      checkedSeatMaps: index + 1,
+      failedSeatMaps: 0,
+      match: match,
+      type: "match",
+    })),
+    { checkedSeatMaps: matches.length, complete: true, failedSeatMaps: 0, type: "done" },
+  ];
+
+  t.mock.method(globalThis, "fetch", () => Promise.resolve(splitNdjsonResponse(events)));
+  const results = startSearch(params, "earliest");
+
+  await results.until(() => false);
+  return results;
 }
 
 test("cancelling before a response rejects existing and future waiters", async (t) => {
@@ -97,9 +121,7 @@ test("cancelling while reading the body rejects a pending page wait", async (t) 
   const results = startSearch();
   const pending = assert.rejects(
     results.until((current) => current.matches.length > 20),
-    {
-      name: "AbortError",
-    },
+    { name: "AbortError" },
   );
 
   await started.promise;
@@ -156,7 +178,7 @@ test("aborting a failed search preserves the original error", async (t) => {
   );
 });
 
-test("streaming handles split NDJSON chunks, resorting, narrowing, and paging", async (t) => {
+test("streams split NDJSON chunks into ordered matches", async (t) => {
   const first = makeMatch("early-far", {
     distance: 8,
     format: "IMAX",
@@ -169,6 +191,16 @@ test("streaming handles split NDJSON chunks, resorting, narrowing, and paging", 
     theatre: "Alpha",
     time: "21:00",
   });
+  const results = await completedStream(t, [first, second], new URLSearchParams());
+
+  assert.equal(results.state, "complete");
+  assert.deepEqual(
+    results.matches.map((match) => match.showtimeHashCode),
+    ["early-far", "late-near"],
+  );
+});
+
+test("resorts, narrows, and pages a complete search", async (t) => {
   const params = new URLSearchParams({
     endTime: "23:59",
     format: "any",
@@ -177,27 +209,19 @@ test("streaming handles split NDJSON chunks, resorting, narrowing, and paging", 
     startTime: "00:00",
     zip: "10001",
   });
-
-  t.mock.method(globalThis, "fetch", () =>
-    Promise.resolve(
-      ndjsonResponse([
-        { accessibleSeatsExcluded: true, checkedShowtimes: 2, type: "start", zipCode: "10001" },
-        { checkedSeatMaps: 1, failedSeatMaps: 0, match: first, type: "match" },
-        { checkedSeatMaps: 2, failedSeatMaps: 0, match: second, type: "match" },
-        { checkedSeatMaps: 2, complete: true, failedSeatMaps: 0, type: "done" },
-      ]),
-    ),
-  );
-
-  const results = startSearch(params, "earliest");
-
-  await results.until(() => false);
-  assert.equal(results.state, "complete");
-  assert.deepEqual(
-    results.matches.map((match) => match.showtimeHashCode),
-    ["early-far", "late-near"],
-  );
-
+  const first = makeMatch("early-far", {
+    distance: 8,
+    format: "IMAX",
+    theatre: "Beta",
+    time: "14:00",
+  });
+  const second = makeMatch("late-near", {
+    distance: 1,
+    format: "Dolby Cinema",
+    theatre: "Alpha",
+    time: "21:00",
+  });
+  const results = await completedStream(t, [first, second], params);
   const nearest = resortedResults(results, "nearest");
 
   assert.deepEqual(

@@ -63,7 +63,7 @@ jobs:
           cache: "npm"
       - name: Install project
         run: |
-          uv sync --locked --extra test
+          uv sync --locked
           npm ci
       - name: Build frontend
         run: npm run build

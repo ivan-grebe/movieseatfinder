@@ -1,3 +1,5 @@
+"""Tests for seat-grid parsing, adjacency, ranking, and layout normalization."""
+
 import unittest
 
 from src import seat_matching
@@ -67,20 +69,15 @@ class SeatSelectionTests(unittest.TestCase):
 
     def test_groups_are_ranked_closest_to_the_target_first(self):
         seats = [seat(f"A{column}", 0, column, column * 10) for column in range(1, 5)]
+
         center_groups = seat_matching.ranked_adjacent_groups(
-            seats,
-            [["A1", "A2", "A3", "A4"]],
-            2,
-            frozenset(),
+            seats, [["A1", "A2", "A3", "A4"]], 2, frozenset()
         )
         self.assertEqual(center_groups[0], ["A2", "A3"])
         self.assertCountEqual(center_groups, [["A1", "A2"], ["A2", "A3"], ["A3", "A4"]])
 
         right_groups = seat_matching.ranked_adjacent_groups(
-            seats,
-            [["A1", "A2", "A3", "A4"]],
-            2,
-            frozenset({(0, 14)}),
+            seats, [["A1", "A2", "A3", "A4"]], 2, frozenset({(0, 14)})
         )
         self.assertEqual(right_groups, [["A3", "A4"], ["A2", "A3"], ["A1", "A2"]])
 
@@ -89,6 +86,7 @@ class SeatLayoutAndMatchTests(unittest.TestCase):
     def test_layout_without_background_svg_computes_padded_bounds(self):
         raw = {"seats": [seat("A1", 0, 1, 10), seat("A2", 0, 2, 26)]}
         layout = seat_matching.normalized_seat_layout(raw, [["A1", "A2"]])
+
         self.assertNotIn("backgroundSvg", layout)
         self.assertGreater(layout["width"], 24)
         self.assertGreater(layout["height"], 8)

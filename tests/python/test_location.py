@@ -1,11 +1,19 @@
+"""Tests for haversine distance, geocoding, reverse-geocoding, and /api/theatres errors."""
+
 import unittest
 from unittest.mock import Mock, patch
 
-import requests
+import httpx2
 from fastapi.testclient import TestClient
 
 from src import application, fandango, location
 from tests.python.fandango_payloads import theatre
+
+
+def patch_http_get(*, status_code=200, payload=None):
+    response = Mock(status_code=status_code)
+    response.json.return_value = payload
+    return patch.object(location.HTTP_CLIENT, "get", return_value=response)
 
 
 class DistanceAndGeocodeTests(unittest.TestCase):
@@ -18,32 +26,27 @@ class DistanceAndGeocodeTests(unittest.TestCase):
 
     def test_geocode_zip_raises_not_found_on_404(self):
         location.geocode_zip.cache_clear()
-        response = Mock(status_code=404)
-        session = Mock()
-        session.get.return_value = response
-        with patch.object(location, "http_session", return_value=session):
-            with self.assertRaises(location.ZipNotFoundError):
-                location.geocode_zip("00000")
+        with patch_http_get(status_code=404), self.assertRaises(location.ZipNotFoundError):
+            location.geocode_zip("00000")
 
     def test_reverse_geocode_raises_no_zip_for_non_us_postcode(self):
         location._reverse_geocode_zip_cached.cache_clear()
-        response = Mock()
-        response.json.return_value = {"address": {"postcode": "SW1A 1AA"}}
-        session = Mock()
-        session.get.return_value = response
-        with patch.object(location, "http_session", return_value=session):
-            with self.assertRaises(location.NoZipCodeError):
-                location.reverse_geocode_zip(51.501, -0.141)
-
-    def test_invalid_zip_is_rejected_with_location_code(self):
-        response = TestClient(application.app).get(
-            "/api/theatres", params={"zip": "abc", "radius": 5}
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["code"], "location")
+        with (
+            patch_http_get(payload={"address": {"postcode": "SW1A 1AA"}}),
+            self.assertRaises(location.NoZipCodeError),
+        ):
+            location.reverse_geocode_zip(51.501, -0.141)
 
 
 class LocationApiTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(application.app)
+
+    def test_invalid_zip_is_rejected_with_location_code(self):
+        response = self.client.get("/api/theatres", params={"zip": "abc", "radius": 5})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "location")
+
     @patch("src.location.reverse_geocode_zip", return_value="10001")
     @patch.object(fandango, "fandango_json")
     def test_radius_uses_coordinates_instead_of_upstream_distance(self, upstream, _zip):
@@ -51,27 +54,25 @@ class LocationApiTests(unittest.TestCase):
             "theaters": [theatre("Nearby", 40.03, -75.0), theatre("Too far", 40.10, -75.0)]
         }
         fandango._fetch_fandango_theatres.cache_clear()
-        response = TestClient(application.app).get(
-            "/api/theatres",
-            params={"lat": 40, "lon": -75, "radius": 5},
-        )
+
+        response = self.client.get("/api/theatres", params={"lat": 40, "lon": -75, "radius": 5})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["theatres"], [{"name": "Nearby"}])
 
     def test_nominatim_outage_returns_502_while_missing_us_zip_returns_400(self):
-        client = TestClient(application.app)
         with patch(
             "src.location.reverse_geocode_zip",
-            side_effect=requests.Timeout("nominatim slow"),
+            side_effect=httpx2.TimeoutException("nominatim slow"),
         ):
-            outage = client.get("/api/theatres", params={"lat": 40, "lon": -75, "radius": 5})
+            outage = self.client.get("/api/theatres", params={"lat": 40, "lon": -75, "radius": 5})
         self.assertEqual(outage.status_code, 502)
         self.assertEqual(outage.json()["code"], "location")
 
         with patch(
-            "src.location.reverse_geocode_zip",
-            side_effect=location.NoZipCodeError("No US ZIP"),
+            "src.location.reverse_geocode_zip", side_effect=location.NoZipCodeError("No US ZIP")
         ):
-            non_us = client.get("/api/theatres", params={"lat": 51.5, "lon": -0.1, "radius": 5})
+            non_us = self.client.get(
+                "/api/theatres", params={"lat": 51.5, "lon": -0.1, "radius": 5}
+            )
         self.assertEqual(non_us.status_code, 400)
         self.assertEqual(non_us.json()["code"], "location")

@@ -1,4 +1,4 @@
 {
-  "entry": ["web/scripts/app.js", "web/scripts/dither.js"],
-  "project": ["web/scripts/**/*.js", "tests/js/**/*.mjs"]
+  "entry": ["src/web/scripts/app.js", "src/web/scripts/dither.js"],
+  "project": ["src/web/scripts/**/*.js", "tests/js/**/*.mjs"]
 }
