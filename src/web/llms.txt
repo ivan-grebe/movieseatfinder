@@ -19,7 +19,7 @@ The MCP server exposes a discovery-first workflow:
 - `find_movie_seats` searches for matching showtimes and adjacent seats.
 - `show_movie_seat_map` refreshes a selected showtime and returns a visual seat map plus structured seat-group data.
 
-Agents should ask for missing search details when their client supports questions. If a default is used, state the default to the user. Seat availability should be refreshed before presenting a final seat map or ticket link.
+Agents should ask for missing search details when their client supports questions. If a default is used, state the default to the user. Call `show_movie_seat_map` to refresh availability and display a seat map for a chosen option.
 
 ## Source
 

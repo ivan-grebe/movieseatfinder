@@ -40,7 +40,7 @@ Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/) to use the app.
 
 ## MCP integration
 
-The production app exposes a MCP server at `/mcp`.
+The production app exposes an MCP server at `/mcp`.
 
 Agents can pass movie and format hints during discovery, proceed on an unambiguous normalized match, and offer compact nearest-first results with ranked seat groups, a seat map, or a ticket link.
 
@@ -75,7 +75,7 @@ uv run ruff format .
 npm run format
 ```
 
-GitHub Actions runs these checks on every pull request, each push to `main`, and daily at 09:17 UTC.
+GitHub Actions runs these checks on every pull request and push to `main`, and runs the test suite with the live Fandango check daily at 09:17 UTC.
 
 ## Support the project
 
