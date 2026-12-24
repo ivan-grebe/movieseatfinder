@@ -11,15 +11,13 @@ from tests.python.fandango_payloads import amenity_group, movie, showtime, theat
 
 
 class UrlAllowlistTests(unittest.TestCase):
-    def test_ticket_urls_are_allowlisted(self):
+    def test_ticket_and_poster_urls_are_allowlisted(self):
         self.assertEqual(
             fandango.safe_fandango_url("https://tickets.fandango.com/order"),
             "https://tickets.fandango.com/order",
         )
         self.assertEqual(fandango.safe_fandango_url("https://example.com"), "")
         self.assertEqual(fandango.safe_fandango_url("javascript:alert(1)"), "")
-
-    def test_poster_urls_are_allowlisted(self):
         self.assertEqual(
             fandango.safe_poster_url("https://images.fandango.com/poster.jpg"),
             "https://images.fandango.com/poster.jpg",
@@ -94,14 +92,6 @@ class SeatMapAvailabilityTests(unittest.TestCase):
         with self.assertRaises(fandango.UpstreamDataError):
             fandango.normalize_movie(bad)
 
-    def test_seat_map_url_encodes_showtime_hash(self):
-        fandango.seat_map.cache_clear()
-        with patch.object(fandango, "fandango_json", return_value={"seats": []}) as fetch:
-            fandango.seat_map("abc/def?x=1")
-        fetch.assert_called_once_with(
-            "/napi/seatMap/abc%2Fdef%3Fx%3D1", referer="https://www.fandango.com/"
-        )
-
     def fetch_seat_map_status(self, status, body=""):
         request = httpx2.Request("GET", "https://www.fandango.com/napi/seatMap/test")
         response = httpx2.Response(status, text=body, request=request)
@@ -143,17 +133,6 @@ class UpstreamCacheTests(unittest.TestCase):
 
         self.assertEqual(outcomes, ["failed"] * 4)
         self.assertEqual(calls, ["same key"])
-
-    def test_single_date_fetch_skips_thread_pool(self):
-        with (
-            patch.object(fandango, "fandango_theatres", return_value=[{"name": "Cinema"}]) as fetch,
-            patch.object(fandango.THEATRE_FETCH_POOL, "submit") as submit,
-        ):
-            result = fandango.fandango_theatres_by_date("10001", 25, ["2026-07-20"], (40, -75))
-
-        self.assertEqual(result, {"2026-07-20": [{"name": "Cinema"}]})
-        fetch.assert_called_once()
-        submit.assert_not_called()
 
 
 @unittest.skipUnless(

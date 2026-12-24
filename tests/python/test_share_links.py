@@ -164,3 +164,19 @@ class ShareLinkTests(unittest.TestCase):
         match = response.json()["matches"][0]
         self.assertEqual(match["ticketUrl"], "")
         self.assertEqual(match["poster"], "")
+
+    def test_shared_page_sets_noindex_and_escaped_social_preview(self):
+        token = encode_share_link({**self.details, "movie": 'The "Odyssey" <Test>'})
+        valid = self.client.get(f"/s/{token}")
+        self.assertEqual(valid.status_code, 200)
+        self.assertEqual(valid.headers["x-robots-tag"], "noindex")
+        self.assertIn(
+            "<title>The &quot;Odyssey&quot; &lt;Test&gt; · Cinema | Movie Seat Finder</title>",
+            valid.text,
+        )
+        self.assertIn("Sun, Oct 25 at 7 PM", valid.text)
+
+        invalid = self.client.get("/s/not-a-valid-token")
+        self.assertEqual(invalid.status_code, 200)
+        self.assertEqual(invalid.headers["x-robots-tag"], "noindex")
+        self.assertIn("<title>Movie Seat Finder</title>", invalid.text)

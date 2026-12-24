@@ -2,21 +2,15 @@ import { addDays, createRunGuard, getJson } from "../../src/web/scripts/utils.js
 import assert from "node:assert/strict";
 import test from "node:test";
 
-test("starting a run aborts the previous run's signal", () => {
+test("createRunGuard aborts previous runs and cancels the active run", () => {
   const guard = createRunGuard();
   const first = guard.start();
   const second = guard.start();
 
   assert.equal(first.aborted, true);
   assert.equal(second.aborted, false);
-});
-
-test("cancelling aborts the current run", () => {
-  const guard = createRunGuard();
-  const run = guard.start();
-
   guard.cancel();
-  assert.equal(run.aborted, true);
+  assert.equal(second.aborted, true);
 });
 
 test("addDays steps across month boundaries", () => {

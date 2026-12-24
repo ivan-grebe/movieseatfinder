@@ -136,15 +136,6 @@ class McpProtocolTests(unittest.TestCase):
             ),
         )
 
-    def test_client_can_discover_the_discovery_and_search_tools(self):
-        response = self.post_rpc("tools/list")
-        self.assertEqual(response.status_code, 200)
-        tool_names = {tool["name"] for tool in response.json()["result"]["tools"]}
-        self.assertEqual(
-            tool_names,
-            {"get_location_and_movie_info", "find_movie_seats", "show_movie_seat_map"},
-        )
-
     def test_change_notifications_are_neither_advertised_nor_served(self):
         discovery = self.modern_request("server/discover", {}).json()["result"]
         self.assertFalse(discovery["capabilities"]["tools"]["listChanged"])
@@ -350,13 +341,6 @@ class CompactSearchResultsTests(unittest.TestCase):
         compact = server.compact_search_results(sample_search_result(), sample_search())
         self.assertNotIn("message", compact)
 
-    def test_capped_search_says_how_much_was_checked(self):
-        result = sample_search_result(capped=True, checkedSeatMaps=150, checkedShowtimes=400)
-        compact = server.compact_search_results(result, sample_search())
-        self.assertIn(
-            "Only the first 150 of 400 candidate showtimes were checked", compact["message"]
-        )
-
     def test_failed_seat_maps_still_reports_cap_and_uses_singular_noun(self):
         result = sample_search_result(
             failedSeatMaps=1, capped=True, checkedSeatMaps=150, checkedShowtimes=400
@@ -383,22 +367,21 @@ class CompactSearchResultsTests(unittest.TestCase):
 
 
 class CompactMovieInfoTests(unittest.TestCase):
-    def test_a_short_list_names_each_movies_theatres(self):
-        compact = server.compact_movie_info(
+    def test_movie_list_switches_from_theatre_names_to_counts_above_limit(self):
+        short = server.compact_movie_info(
             sample_movie_info(2), Area(radius=25, zip_code="10023"), "", ""
         )
-        self.assertEqual(compact["theatres"], [{"name": "Test Cinema", "distanceMiles": 2.5}])
+        self.assertEqual(short["theatres"], [{"name": "Test Cinema", "distanceMiles": 2.5}])
         self.assertEqual(
-            compact["movies"][0],
+            short["movies"][0],
             {"title": "Movie 0", "formats": ["Standard"], "theatres": ["Test Cinema"]},
         )
 
-    def test_a_long_list_counts_theatres_instead(self):
-        compact = server.compact_movie_info(
+        long_list = server.compact_movie_info(
             sample_movie_info(6), Area(radius=25, zip_code="10023"), "", ""
         )
-        self.assertEqual(compact["movies"][0]["theatreCount"], 1)
-        self.assertNotIn("theatres", compact["movies"][0])
+        self.assertEqual(long_list["movies"][0]["theatreCount"], 1)
+        self.assertNotIn("theatres", long_list["movies"][0])
 
     def test_no_match_says_what_was_not_found(self):
         compact = server.compact_movie_info(

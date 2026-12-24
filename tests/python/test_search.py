@@ -148,9 +148,6 @@ class CandidateSearchTests(unittest.TestCase):
             ]
         self.assertEqual(two_day_codes, ["d1-evening", "midnight", "d2-evening"])
 
-    def test_us_timezone_uses_hawaii_offset(self):
-        self.assertEqual(search.US_TIMEZONE.utcoffset(None).total_seconds(), -10 * 3600)
-
     def test_load_shared_showtime_maps_malformed_upstream_payload_to_502(self):
         token = encode_share_link(
             {

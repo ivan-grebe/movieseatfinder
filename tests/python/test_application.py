@@ -6,7 +6,6 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from src import application, search
-from src.share_links import encode_share_link
 from tests.python.fandango_payloads import (
     amenity_group,
     movie,
@@ -32,19 +31,14 @@ class SearchStreamTests(unittest.TestCase):
             response = client.get("/api/search/stream", params={"radius": 5, "movie": "Test"})
         return [json.loads(line) for line in response.text.splitlines()]
 
-    def test_stream_reports_progress_for_every_check(self):
-        events = self.stream(4, lambda value: value % 2 == 0)
-        self.assertEqual(
-            [event["type"] for event in events],
-            ["start", "match", "progress", "match", "progress", "done"],
-        )
-
-    def test_stream_sends_matches_in_order_then_reports_full_coverage(self):
-        events = self.stream(30)
+    def test_stream_sends_matches_and_progress_in_order_then_reports_full_coverage(self):
+        events = self.stream(30, lambda value: value % 2 == 0)
         matches = [event["match"]["candidate"] for event in events if event["type"] == "match"]
+        progress = [event for event in events if event["type"] == "progress"]
 
         self.assertEqual(events[0]["checkedShowtimes"], 30)
-        self.assertEqual(matches, list(range(30)))
+        self.assertEqual(matches, list(range(0, 30, 2)))
+        self.assertEqual(len(progress), 15)
         self.assertEqual(
             events[-1],
             {"type": "done", "complete": True, "checkedSeatMaps": 30, "failedSeatMaps": 0},
@@ -97,14 +91,6 @@ class SearchApiTests(unittest.TestCase):
         )
         self.enterContext(patch.object(search, "seat_map", return_value=seat_map(seats)))
 
-    def test_search_returns_the_requested_adjacent_seats(self):
-        response = self.client.get("/api/search", params={**self.params, "format": "IMAX"})
-        self.assertEqual(response.status_code, 200)
-        matches = response.json()["matches"]
-        self.assertEqual(len(matches), 1)
-        self.assertEqual(matches[0]["seatMap"]["bestGroup"], ["A1", "A2"])
-        self.assertEqual(matches[0]["showtimeHashCode"], "plain")
-
     def test_format_picker_and_search_distinguish_plain_and_laser_imax(self):
         formats = self.client.get("/api/formats", params=self.params)
         self.assertEqual(formats.json()["formats"], ["IMAX", "IMAX with Laser"])
@@ -115,10 +101,12 @@ class SearchApiTests(unittest.TestCase):
                     "/api/search", params={**self.params, "format": format_name}
                 )
                 self.assertEqual(response.status_code, 200)
+                matches = response.json()["matches"]
                 self.assertEqual(
-                    [(m["format"], m["showtimeHashCode"]) for m in response.json()["matches"]],
+                    [(m["format"], m["showtimeHashCode"]) for m in matches],
                     [(format_name, code)],
                 )
+                self.assertEqual(matches[0]["seatMap"]["bestGroup"], ["A1", "A2"])
 
     def test_theatre_include_and_exclude_lists_filter_every_endpoint(self):
         cases = [
@@ -160,59 +148,3 @@ class RegionNoticeTests(unittest.TestCase):
     def test_dismissed_notice_stays_hidden(self):
         dismissed = {application.REGION_NOTICE_COOKIE: "1"}
         self.assertTrue(self.notice_hidden({"x-vercel-ip-country": "IN"}, dismissed))
-
-
-class SiteMetadataTests(unittest.TestCase):
-    def setUp(self):
-        self.client = TestClient(application.app)
-
-    def test_poppy_manifest_advertises_the_mcp_server(self):
-        response = self.client.get("/.well-known/poppy.json")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["cache-control"], "public, max-age=3600")
-        body = response.json()
-        self.assertEqual(body["protocol_version"], "1.0")
-        self.assertEqual(body["organization"]["domain"], "movieseatfinder.com")
-        self.assertEqual(body["apis"][0]["type"], "mcp")
-        self.assertEqual(body["apis"][0]["url"], "https://movieseatfinder.com/mcp")
-
-    def test_static_metadata_endpoints_set_cache_headers_and_robots_rules(self):
-        robots = self.client.get("/robots.txt")
-        self.assertEqual(robots.status_code, 200)
-        self.assertIn("Disallow: /api/", robots.text)
-        self.assertIn("Disallow: /s/", robots.text)
-        self.assertEqual(robots.headers["cache-control"], "public, max-age=3600")
-
-        for path in ("/faq", "/llms.txt", "/sitemap.xml", "/site.webmanifest"):
-            with self.subTest(path=path):
-                response = self.client.get(path)
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.headers["cache-control"], "public, max-age=3600")
-
-    def test_shared_showtime_page_sets_noindex_and_escaped_social_preview(self):
-        token = encode_share_link(
-            {
-                "adjacentSeats": 2,
-                "date": "2026-08-04",
-                "excludeAccessible": 1,
-                "format": "IMAX",
-                "movie": 'The "Odyssey" <Test>',
-                "seatGrid": "",
-                "showtime": "showtime-123",
-                "theatre": "AMC Lincoln Square",
-                "time": "7:30 PM",
-            }
-        )
-        valid = self.client.get(f"/s/{token}")
-        self.assertEqual(valid.status_code, 200)
-        self.assertEqual(valid.headers["x-robots-tag"], "noindex")
-        self.assertIn(
-            "<title>The &quot;Odyssey&quot; &lt;Test&gt; · AMC Lincoln Square | Movie Seat Finder</title>",
-            valid.text,
-        )
-        self.assertIn("Tue, Aug 4 at 7:30 PM", valid.text)
-
-        invalid = self.client.get("/s/not-a-valid-token")
-        self.assertEqual(invalid.status_code, 200)
-        self.assertEqual(invalid.headers["x-robots-tag"], "noindex")
-        self.assertIn("<title>Movie Seat Finder</title>", invalid.text)

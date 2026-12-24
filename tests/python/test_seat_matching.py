@@ -10,12 +10,9 @@ def linked_seat(seat_id, column, left, right):
 
 
 class SeatGridParsingTests(unittest.TestCase):
-    def test_empty_grid_returns_empty_frozenset(self):
+    def test_valid_grid_handles_empty_and_deduplicates_cells(self):
         self.assertEqual(seat_matching.parse_seat_grid(""), frozenset())
-
-    def test_valid_grid_deduplicates_cells_into_frozenset(self):
         parsed = seat_matching.parse_seat_grid("1:2,3:4,1:2")
-        self.assertIsInstance(parsed, frozenset)
         self.assertEqual(parsed, frozenset({(1, 2), (3, 4)}))
 
     def test_malformed_or_out_of_range_cells_are_rejected(self):

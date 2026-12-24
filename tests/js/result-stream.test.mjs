@@ -178,29 +178,7 @@ test("aborting a failed search preserves the original error", async (t) => {
   );
 });
 
-test("streams split NDJSON chunks into ordered matches", async (t) => {
-  const first = makeMatch("early-far", {
-    distance: 8,
-    format: "IMAX",
-    theatre: "Beta",
-    time: "14:00",
-  });
-  const second = makeMatch("late-near", {
-    distance: 1,
-    format: "Dolby Cinema",
-    theatre: "Alpha",
-    time: "21:00",
-  });
-  const results = await completedStream(t, [first, second], new URLSearchParams());
-
-  assert.equal(results.state, "complete");
-  assert.deepEqual(
-    results.matches.map((match) => match.showtimeHashCode),
-    ["early-far", "late-near"],
-  );
-});
-
-test("resorts, narrows, and pages a complete search", async (t) => {
+test("streams split NDJSON chunks, then resorts, narrows, and pages a complete search", async (t) => {
   const params = new URLSearchParams({
     endTime: "23:59",
     format: "any",
@@ -222,6 +200,12 @@ test("resorts, narrows, and pages a complete search", async (t) => {
     time: "21:00",
   });
   const results = await completedStream(t, [first, second], params);
+
+  assert.equal(results.state, "complete");
+  assert.deepEqual(
+    results.matches.map((match) => match.showtimeHashCode),
+    ["early-far", "late-near"],
+  );
   const nearest = resortedResults(results, "nearest");
 
   assert.deepEqual(
