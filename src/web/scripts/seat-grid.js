@@ -108,7 +108,6 @@ export function createSeatGrid(
     updateStatus();
   }
 
-  /** Set every cell in the rectangle between two corners, in any order. */
   function fillRectangle(corner, otherCorner, isSelected) {
     const rowEnd = Math.max(corner.row, otherCorner.row);
     const colEnd = Math.max(corner.col, otherCorner.col);

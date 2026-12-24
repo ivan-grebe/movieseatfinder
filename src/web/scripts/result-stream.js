@@ -1,17 +1,11 @@
-/**
- * Streams a search's matches from /api/search/stream and answers later page, sort and
- * narrowing requests from what has loaded, when that is enough to be correct.
- */
+// Streams /api/search/stream and serves later paging, sorting, and filtering locally when complete.
 
-/** Where a streamed search is in its life. */
 export const StreamState = Object.freeze({
   // Replaced by a newer search or sort before finishing; waiters reject with an AbortError.
   Cancelled: "cancelled",
   // Finished at the seat-map cap without reaching every showtime.
   Capped: "capped",
-  // Finished after checking every showtime.
   Complete: "complete",
-  // Stopped by an error; `error` says why.
   Failed: "failed",
   Streaming: "streaming",
 });
@@ -113,7 +107,7 @@ function sameOtherParams(before, after) {
   );
 }
 
-/** A finished, fully covered result set derived locally from another one. */
+/** Clone results with overrides as an already-settled snapshot. */
 function derived(results, overrides) {
   const finished = {
     ...results,
@@ -246,7 +240,6 @@ export function streamSearch(params, sort) {
   return results;
 }
 
-/** The same results in another order, if they cover every showtime; otherwise null. */
 export function resortedResults(results, sort) {
   if (results.state !== StreamState.Complete) {
     return null;
@@ -258,11 +251,7 @@ export function resortedResults(results, sort) {
   });
 }
 
-/**
- * The results a new search would return, if it only narrows theatres, formats or the time
- * window of a fully covered search; otherwise null. An identical search is null, so it fetches
- * live availability again.
- */
+/** Narrow a complete result set locally, or return null. Identical params return null to refetch live availability. */
 export function narrowedResults(results, params) {
   const before = results.params;
 

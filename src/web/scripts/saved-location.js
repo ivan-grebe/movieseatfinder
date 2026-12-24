@@ -1,5 +1,4 @@
-// The ZIP and radius people search from rarely change, so remember them in this browser.
-// Storage can be unavailable (private windows, blocked site data); then nothing is saved.
+// Save ZIP and radius in localStorage; silently skip if storage is unavailable.
 const STORAGE_KEY = "movieseatfinder.location";
 
 function read() {
@@ -10,7 +9,6 @@ function read() {
   }
 }
 
-/** The saved ZIP and radius, keeping only values the form would accept. */
 export function loadSavedLocation() {
   const { radius, zip } = read();
   const saved = {};

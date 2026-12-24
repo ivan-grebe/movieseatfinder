@@ -28,8 +28,7 @@ export function formatNiceDate(dateString) {
   });
 }
 
-/** Track the latest run of an async task, so stale results can be ignored. */
-/** One run at a time: starting or cancelling a run aborts the previous run's signal. */
+/** One run at a time: starting or cancelling aborts the previous signal. */
 export function createRunGuard() {
   let controller = new AbortController();
 

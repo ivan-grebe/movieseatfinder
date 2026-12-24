@@ -149,7 +149,7 @@ FORMAT_LABEL_ALIASES = {
 
 
 def canonical_format_label(value):
-    """Collapse equivalent upstream format labels into one public label."""
+    """Map alias format names (like "IMAX 70") to one standard label."""
     cleaned = clean_title(value)
     return FORMAT_LABEL_ALIASES.get(normalized_text(cleaned), cleaned)
 
@@ -206,7 +206,7 @@ def group_amenity_names(group):
 
 
 def _group_format_context(format_header, group, amenity_text=None):
-    """Precompute group-level format evidence once per amenity group."""
+    """Extract format labels shared by all showtimes in an amenity group."""
     if amenity_text is None:
         amenity_text = clean_title(group["amenityString"])
     amenity_names = [part.strip() for part in amenity_text.split(",")]
@@ -285,7 +285,6 @@ def fandango_theatres(zip_code, radius, origin, show_date=None):
 
 
 def fandango_theatres_by_date(zip_code, radius, dates, origin):
-    """Fetch (and cache) theatre+showtime payloads for many dates in parallel."""
     if len(dates) == 1:
         return {dates[0]: fandango_theatres(zip_code, radius, origin, dates[0])}
     futures = [
@@ -352,7 +351,6 @@ def movie_meta(movie):
 
 
 def display_showtime_time(value):
-    """Turn Fandango's 24-hour ticketing time into a compact display time."""
     hour, minute = (int(part) for part in value.split(":", 1))
     suffix = "AM" if hour < 12 else "PM"
     hour = hour % 12 or 12
@@ -360,7 +358,6 @@ def display_showtime_time(value):
 
 
 def normalize_movie(movie):
-    """Normalize one Fandango movie to its available reserved-seating showtimes and formats."""
     title = clean_title(movie["title"])
     meta = movie_meta(movie)
     formats = set()

@@ -89,7 +89,6 @@ function syncPreferencesReady() {
   setGroupReady(preferencesGroup, locationReady && movies.selected() !== null);
 }
 
-/** Enable the search button once inputs are ready, unless a search is running. */
 function syncSearchButton() {
   if (searchButton.hasAttribute("aria-busy")) {
     return;
@@ -110,7 +109,6 @@ function setLocationReady(ready) {
   syncSearchButton();
 }
 
-/** Show a lookup error on its field, or on the ZIP when the location itself is the problem. */
 function showLoaderError(error, status) {
   if (error.code === "location") {
     setLocationReady(false);
@@ -122,7 +120,6 @@ function showLoaderError(error, status) {
   setStatus(status, error.message, "error");
 }
 
-/** Where and when to search, narrowed to the chosen theatres. */
 function criteriaParams() {
   return theatres.appendParams(locationFields.criteriaParams());
 }
@@ -212,7 +209,6 @@ function queueCriteriaRefresh() {
 
 const theatreFilterRefresh = debounce(loadMoviesAndFormats, 400);
 
-/** Reload the movies (and formats) nearby once the theatre choice settles. */
 function queueTheatreFilterRefresh() {
   movies.waitForReload();
   theatreFilterRefresh();
@@ -239,7 +235,6 @@ function searchParams() {
   return preferences.appendParams(params);
 }
 
-/** Load theatres, movies and formats for the form's current values. */
 async function loadSearchOptions() {
   locationFields.syncEndDateBounds();
   if (!locationFields.hasSearchBasics()) {
@@ -259,7 +254,7 @@ async function loadSearchOptions() {
   return true;
 }
 
-/** Fill the form from a search link. Returns whether the link names a movie to search. */
+/** Fill the form from URL params; returns true if a movie is set. */
 function applyQueryParams() {
   const params = new URLSearchParams(globalThis.location.search);
 

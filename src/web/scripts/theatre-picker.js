@@ -2,7 +2,6 @@ import { createRunGuard, getJson } from "./utils.js";
 import { createFilterDropdown } from "./filter-dropdown.js";
 import { setStatus } from "./ui.js";
 
-/** The Theatres dropdown and the nearby-theatre lookup that fills it. */
 export function createTheatrePicker({
   container,
   meta,
@@ -27,7 +26,6 @@ export function createTheatrePicker({
     onBusyChange();
   }
 
-  /** Empty the list, cancelling any lookup in flight. */
   function clear() {
     load.cancel();
     filter.setOptions([]);
@@ -36,10 +34,7 @@ export function createTheatrePicker({
     setStatus(status, "");
   }
 
-  /**
-   * Load theatres near the area. Resolves true when listed, false on failure, or null when
-   * a newer lookup replaced this one.
-   */
+  /** Load nearby theatres. Resolves true on success, false on error, or null if superseded. */
   async function loadNear(areaParams) {
     const signal = load.start();
 
@@ -70,14 +65,12 @@ export function createTheatrePicker({
     }
   }
 
-  /** Show the dropdown as waiting while ZIP, radius or date edits settle. */
   function waitForReload() {
     load.cancel();
     setStatus(meta, "");
     setBusy(true);
   }
 
-  /** Add the theatre choice to request params, as an include or exclude list. */
   function appendParams(params) {
     const { include, exclude } = filter.params();
 

@@ -1,5 +1,3 @@
-"""Tests for Fandango URL allowlists, format normalization, caching, and live API contract."""
-
 import os
 import time
 import unittest
@@ -136,8 +134,6 @@ class UpstreamCacheTests(unittest.TestCase):
     os.environ.get("LIVE_UPSTREAM_TESTS"), "set LIVE_UPSTREAM_TESTS=1 to call Fandango"
 )
 class LiveFandangoIntegrationTests(unittest.TestCase):
-    """Contract check for the upstream endpoint used by production searches."""
-
     def test_theatre_endpoint_returns_live_theatre_payloads(self):
         payload = fandango.fandango_json(
             "/napi/theaterswithshowtimes",

@@ -1,1 +1,1 @@
-"""Vendor-neutral MCP integration for Movie Seat Finder."""
+"""MCP server and seat-map image rendering."""

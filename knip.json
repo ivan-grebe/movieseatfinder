@@ -1,4 +1,0 @@
-{
-  "entry": ["src/web/scripts/app.js", "src/web/scripts/dither.js"],
-  "project": ["src/web/scripts/**/*.js", "tests/js/**/*.mjs"]
-}

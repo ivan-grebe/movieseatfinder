@@ -17,11 +17,11 @@ HTTP_CLIENT = httpx2.Client(
 
 
 class ZipNotFoundError(ValueError):
-    """The supplied five-digit ZIP does not identify a US location."""
+    pass
 
 
 class NoZipCodeError(ValueError):
-    """The supplied coordinates do not resolve to a US ZIP code."""
+    pass
 
 
 def distance_miles(lat1, lon1, lat2, lon2):
@@ -37,7 +37,7 @@ def distance_miles(lat1, lon1, lat2, lon2):
 
 @lru_cache(maxsize=512)
 def geocode_zip(zip_code):
-    """Resolve stable ZIP metadata once per process instead of once per MCP step."""
+    """Look up a ZIP's city/state label and coordinates."""
     response = HTTP_CLIENT.get(
         f"https://api.zippopotam.us/us/{zip_code}",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
@@ -84,7 +84,6 @@ def _reverse_geocode_zip_cached(lat, lon):
 
 
 def resolve_search_location(zip_code, lat, lon):
-    """Use opt-in browser coordinates, otherwise use the ZIP centroid."""
     if lat is not None:
         origin = (lat, lon)
         return reverse_geocode_zip(*origin), origin, "your current location"
@@ -95,7 +94,6 @@ def resolve_search_location(zip_code, lat, lon):
 
 
 def filter_theatres_within_radius(theatres, origin_lat, origin_lon, radius):
-    """Return only theatres whose coordinates are inside the requested circle."""
     filtered = []
     for theatre in theatres:
         exact_distance = distance_miles(

@@ -1,7 +1,6 @@
 import { createSeatGrid } from "./seat-grid.js";
 import { setStatus } from "./ui.js";
 
-/** The time window, party size, accessible-seat toggle and seat-area grid. */
 export function createSeatPreferences({
   adjacentSeatsInput,
   cancelSeatGridButton,
@@ -63,7 +62,6 @@ export function createSeatPreferences({
     return params;
   }
 
-  /** Fill the preferences from a link or a shared showtime's saved preferences. */
   function restore(params) {
     Object.entries(inputsByParam).forEach(([name, input]) => {
       if (params.has(name)) {

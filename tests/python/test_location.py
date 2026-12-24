@@ -1,5 +1,3 @@
-"""Tests for haversine distance, geocoding, reverse-geocoding, and /api/theatres errors."""
-
 import unittest
 from unittest.mock import Mock, patch
 

@@ -4,10 +4,6 @@ import { setStatus } from "./ui.js";
 
 const MAX_DATE_RANGE_DAYS = 14;
 
-/**
- * The ZIP, browser location, radius and date fields. Reports edits through callbacks so
- * the page can reload theatres and movies for the new area.
- */
 export function createLocationFields({
   elements: {
     endDateInput,
@@ -25,7 +21,7 @@ export function createLocationFields({
   let preciseLocation = null;
   // Bumped when the user types a ZIP, so a location answer that arrives later is ignored.
   let locationRequest = 0;
-  // Fields the user edited since theatres last loaded; saved once they load for them.
+  // Edited fields waiting to be saved once theatres load.
   const unsavedEdits = new Set();
 
   function hasValidZip() {
@@ -62,7 +58,6 @@ export function createLocationFields({
     return hasSearchLocation() && enforceRadius();
   }
 
-  /** Report a missing location or bad radius the way the browser reports invalid fields. */
   function validate() {
     if (!hasSearchLocation()) {
       zipInput.setCustomValidity("Enter a ZIP code or allow location access first.");
@@ -101,7 +96,6 @@ export function createLocationFields({
     return params;
   }
 
-  /** Where to look for theatres. */
   function areaParams() {
     return withCoordinates(
       new URLSearchParams({
@@ -111,7 +105,6 @@ export function createLocationFields({
     );
   }
 
-  /** Where and when to look for showtimes. */
   function criteriaParams() {
     return withCoordinates(
       new URLSearchParams({
@@ -128,10 +121,7 @@ export function createLocationFields({
     setStatus(locationStatus, message, "error");
   }
 
-  /**
-   * Clear location errors once theatres load for the current area, and remember the ZIP and
-   * radius the user typed now that they are known to work.
-   */
+  /** Clear location errors and save the validated ZIP/radius once theatres load. */
   function markResolved() {
     zipInput.setCustomValidity("");
     if (!preciseLocation) {

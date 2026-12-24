@@ -1,5 +1,3 @@
-"""Tests for FastAPI web routes, NDJSON search streaming, and region notice rendering."""
-
 import json
 import unittest
 from datetime import date

@@ -8,7 +8,6 @@ function createSpinner() {
   return spinner;
 }
 
-/** A spinner plus text that only screen readers announce. */
 export function createLoadingIndicator(message) {
   const announcement = document.createElement("span");
 

@@ -1,5 +1,3 @@
-"""Tests for the MCP protocol endpoint, tool schemas, browser page, and compact responses."""
-
 import base64
 import unittest
 from datetime import date

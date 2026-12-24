@@ -243,7 +243,7 @@ def seat_map_preview(
     position=None,
     include_layout=True,
 ):
-    """`blocks` are the seat map's `adjacent_blocks` for this search."""
+    """Build the match summary and optional layout from `adjacent_blocks` output."""
     seats = data["seats"]
     matching_groups = ranked_adjacent_groups(
         seats, blocks, min_adjacent, selected_cells, position=position

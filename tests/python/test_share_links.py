@@ -1,5 +1,3 @@
-"""Tests for share-link encoding, validation, JS/Python compatibility, and live refresh."""
-
 import json
 import subprocess
 import unittest

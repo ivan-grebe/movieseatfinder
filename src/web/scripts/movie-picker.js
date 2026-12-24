@@ -9,10 +9,7 @@ function normalizedTitle(value) {
     .trim();
 }
 
-/**
- * The Movie combobox: loads the movies showing nearby and tracks which one is picked.
- * A remembered title (from a link, or before a reload) is re-picked once movies load.
- */
+/** Nearby movie combobox. Re-selects a remembered title once movies load. */
 export function createMoviePicker({
   input,
   menu,
@@ -34,7 +31,6 @@ export function createMoviePicker({
     return movies.find((movie) => normalizedTitle(movie.title) === normalized);
   }
 
-  /** Disable the input while there is nothing to pick, or mark it busy while loading. */
   function setLoading(disabled, busy = disabled) {
     input.disabled = disabled;
     if (busy) {
@@ -87,7 +83,6 @@ export function createMoviePicker({
     return false;
   }
 
-  /** Drop the list and selection because the area or theatres no longer allow a lookup. */
   function disable({ rememberTitle = false } = {}) {
     load.cancel();
     movies = [];
@@ -99,7 +94,6 @@ export function createMoviePicker({
     });
   }
 
-  /** Show the input as waiting for a lookup, keeping the picked title to re-pick after. */
   function waitForReload() {
     load.cancel();
     setStatus(meta, "");
@@ -155,7 +149,6 @@ export function createMoviePicker({
     input.value = title;
   }
 
-  /** Make sure a movie is picked before searching, reporting it on the input if not. */
   function validate() {
     if (selected || resolveTyped()) {
       return true;

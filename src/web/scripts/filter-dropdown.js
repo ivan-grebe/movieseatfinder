@@ -23,11 +23,7 @@ function createCheckbox(text, checked, onToggle) {
   };
 }
 
-/**
- * A button that opens a checklist where checked means included and everything starts
- * checked. The selection is kept as either "all except these" or "only these", whichever
- * the user built, so it stays short in URLs and survives the option list reloading.
- */
+/** Checklist dropdown (all checked by default). Stores an include or exclude list so URLs stay short and selections survive reloads. */
 export function createFilterDropdown(container, { allLabel, noun, onChange, placeholder }) {
   const button = container.querySelector(".filter-button");
   const buttonLabel = container.querySelector(".filter-button-label");
@@ -265,7 +261,7 @@ export function createFilterDropdown(container, { allLabel, noun, onChange, plac
     isAll: () => included === null && excluded.size === 0,
     isBusy: () => button.hasAttribute("aria-busy"),
     isEmpty: () => options.length > 0 && checkedOptions().length === 0,
-    /** The shortest way to send the selection: an include list, an exclude list, or neither. */
+    /** Return the selection as an include list, an exclude list, or neither (all). */
     params() {
       if (included) {
         return {

@@ -40,12 +40,7 @@ function searchUrlFor(params, page, sort, zipCode) {
   return url.href;
 }
 
-/**
- * Runs searches and keeps the results area in step: one activity at a time (a new search,
- * a page change, a re-sort, or loading a shared showtime), each cancelling the last.
- * Results stream in, so later pages, re-sorts and narrowed searches can often be served
- * from what has already loaded.
- */
+/** Coordinates search, paging, sorting, and shared-showtime loads, one at a time. */
 export function createSearchFlow({
   pagination,
   results,
@@ -61,7 +56,6 @@ export function createSearchFlow({
   let activity = {
     kind: "idle",
   };
-  // Aborts the last activity's requests when another activity starts or `stop()` runs.
   const activityRun = createRunGuard();
   // The current search's results: streaming, or derived locally from a finished stream.
   let loaded = null;
@@ -104,7 +98,6 @@ export function createSearchFlow({
     sortStatus.textContent = sortMessage;
   }
 
-  /** Start an activity, returning a signal that aborts once another activity replaces it. */
   function startActivity(next) {
     finishActivity();
     const signal = activityRun.start();
@@ -153,7 +146,6 @@ export function createSearchFlow({
     };
   }
 
-  /** Note that more showtimes are still being checked, until the stream finishes. */
   function showLoadingMore(results) {
     if (results.state !== StreamState.Streaming) {
       return;
@@ -174,7 +166,6 @@ export function createSearchFlow({
       });
   }
 
-  /** Use results narrowed from the last search when they answer it, else stream a new one. */
   function startResults(params, sort) {
     const narrowed = loaded && narrowedResults(loaded, params);
 
@@ -241,7 +232,6 @@ export function createSearchFlow({
     }
   }
 
-  /** Replace the results on screen with another page of the current search. */
   async function showPage(page, nextActivity, { onFailure, onShown }) {
     const signal = startActivity(nextActivity);
 
@@ -299,10 +289,7 @@ export function createSearchFlow({
     );
   }
 
-  /**
-   * Show the current search from page one in a new sort order. The previous results stay
-   * current until the new order loads, so a failed re-sort leaves the old page usable.
-   */
+  /** Re-sort from page 1. Keeps old results until the new order loads so failures stay recoverable. */
   function runReorder() {
     const previous = loaded;
     const previousPage = currentPage;
@@ -337,7 +324,6 @@ export function createSearchFlow({
     );
   }
 
-  /** Show one shared showtime; `applyShared` copies its details into the form. */
   async function loadSharedShowtime(token, applyShared) {
     const signal = startActivity({
       kind: "loadingShared",
@@ -373,7 +359,6 @@ export function createSearchFlow({
     }
   }
 
-  /** Stop whatever the results area is doing, as when leaving the shared view. */
   function stop() {
     activityRun.cancel();
     finishActivity();
@@ -382,7 +367,6 @@ export function createSearchFlow({
     }
   }
 
-  /** Start a new search from page one. */
   function searchFromStart() {
     currentPage = 1;
     return runNewSearch();

@@ -1,4 +1,4 @@
-"""Remote MCP server exposing Movie Seat Finder as an agent tool."""
+"""MCP server exposing Movie Seat Finder tools."""
 
 import json
 from datetime import date
@@ -318,7 +318,6 @@ def get_location_and_movie_info(
         ShortText, Field(description="Optional format the user named, such as IMAX")
     ] = "",
 ) -> dict[str, Any]:
-    """Discover canonical live values before an agent performs a seat search."""
     area = Area(
         radius=radius_miles,
         zip_code=zip_code,
@@ -389,7 +388,6 @@ def find_movie_seats(
         ),
     ] = (),
 ) -> dict[str, Any]:
-    """Find live showtimes with seats matching a conversational preference."""
     search = Search(
         area=Area(
             radius=radius_miles,
@@ -432,7 +430,6 @@ def show_movie_seat_map(
         ),
     ],
 ) -> SeatMapOutput:
-    """Refresh only the selected showtime and return its live layout as MCP image content."""
     if not seat_map_url.startswith(SHARE_URL_PREFIX):
         raise ToolError(
             "That seatMapUrl is invalid. Copy it exactly from a find_movie_seats option."

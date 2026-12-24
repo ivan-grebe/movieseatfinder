@@ -1,5 +1,3 @@
-"""Tests for MCP seat-map SVG generation and PNG rasterization."""
-
 import unittest
 
 from src.mcp_server.seat_map_visual import render_seat_map_svg, render_svg_png

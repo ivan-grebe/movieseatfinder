@@ -88,7 +88,7 @@ def pack_seat_grid(seat_grid):
 
 
 def encode_share_link(params):
-    """Build the token the website's share button makes; `params` use the link's field names."""
+    """Encode share-link fields (using URL aliases like adjacentSeats) into a share token."""
     payload = dict(params)
     if payload["seatGrid"]:
         payload["seatGrid"] = pack_seat_grid(payload["seatGrid"])

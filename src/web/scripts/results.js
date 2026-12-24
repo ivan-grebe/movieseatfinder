@@ -267,7 +267,6 @@ export function createResultsView({ results, summary, resultsToolbar, pagination
     });
   }
 
-  /** Keep the page buttons from acting on results that are being replaced. */
   function lockPagination() {
     pagination.querySelectorAll("button").forEach((button) => {
       button.disabled = true;

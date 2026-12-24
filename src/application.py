@@ -1,4 +1,4 @@
-"""Website routes and HTTP boundary for Movie Seat Finder."""
+"""Website routes and JSON API endpoints."""
 
 import json
 from contextlib import closing
@@ -312,7 +312,6 @@ def search_criteria(
     excludeAccessible: bool = True,
     sort: SearchSort = "earliest",
 ):
-    """The query parameters both search endpoints share."""
     return Search(
         area=area,
         movie=movie,
@@ -339,8 +338,7 @@ def api_search(
 
 
 class EventStreamResponse(StreamingResponse):
-    """Newline-delimited JSON events that stop being produced as soon as the response ends,
-    including when the client disconnects mid-stream."""
+    """Stream newline-delimited JSON and close the generator when the client disconnects."""
 
     def __init__(self, events):
         self.events = events

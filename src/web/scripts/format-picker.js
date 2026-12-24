@@ -2,7 +2,6 @@ import { createRunGuard, getJson } from "./utils.js";
 import { createFilterDropdown } from "./filter-dropdown.js";
 import { setStatus } from "./ui.js";
 
-/** The Format dropdown, filled with the formats the picked movie shows in nearby. */
 export function createFormatPicker({ container, meta, status, onLoadError }) {
   const load = createRunGuard();
   // The movie the options were last loaded for; its format choice survives a reload.
@@ -21,10 +20,7 @@ export function createFormatPicker({ container, meta, status, onLoadError }) {
     setStatus(status, "");
   }
 
-  /**
-   * Load the formats a movie shows in. Picking another movie resets and cancels this.
-   * Resolves true when listed, false on failure, or null when a newer load replaced this one.
-   */
+  /** Load formats for a movie. Resolves true on success, false on error, or null if superseded. */
   async function loadFor(criteriaParams, movieTitle) {
     const signal = load.start();
 

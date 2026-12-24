@@ -1,4 +1,4 @@
-"""Composition root for the website and MCP server."""
+"""Combines the website and MCP server into one app."""
 
 from contextlib import asynccontextmanager
 
@@ -25,7 +25,7 @@ SECURITY_HEADERS = (
 
 
 class SecurityHeadersMiddleware:
-    """Pure-ASGI security headers for both the website and /mcp without streaming overhead."""
+    """Add security headers to website and /mcp responses without buffering streams."""
 
     def __init__(self, app):
         self.app = app

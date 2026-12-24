@@ -1,9 +1,7 @@
 // The server skips the outside-the-U.S. notice while this cookie is set.
 const DISMISSED_COOKIE = "regionNoticeDismissed=1; Max-Age=31536000; Path=/; SameSite=Lax";
 
-/** Open the outside-the-U.S. dialog when the server asked for it, and handle dismissing it. */
 export function setupRegionNotice(dialog, dismissButton) {
-  /** Remember the dismissal, then close the dialog once its fade-out finishes. */
   function dismiss() {
     if (dialog.classList.contains("is-closing")) {
       return;

@@ -160,7 +160,6 @@ def _legend_svg(accessible_seats_excluded):
 
 
 def render_seat_map_svg(layout, available_count, total_count, accessible_seats_excluded):
-    """Create a dark MCP image using the website seat map's layout."""
     seats = layout["seats"]
 
     layout_width = max(layout["width"], max(seat["x"] + seat["width"] for seat in seats))
@@ -250,5 +249,4 @@ def _rasterize(svg):
 
 
 def render_svg_png(svg):
-    """Rasterize an MCP seat-map SVG."""
     return _RENDER_POOL.submit(_rasterize, svg).result()

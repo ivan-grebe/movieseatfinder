@@ -1,5 +1,3 @@
-"""Tests for seat-grid parsing, adjacency, ranking, and layout normalization."""
-
 import unittest
 
 from src import seat_matching

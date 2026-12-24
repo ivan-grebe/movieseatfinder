@@ -64,7 +64,7 @@ LOGGER.propagate = False
 
 
 class SearchError(Exception):
-    """Domain error with a public message; mapped to HTTPException or MCP ToolError at the edge."""
+    """Error with a user-facing message, returned as HTTP JSON or an MCP ToolError."""
 
     status_code = 400
 
@@ -142,7 +142,7 @@ class Search:
 
 @contextmanager
 def upstream_errors(upstream_message):
-    """Report upstream failures as a logged UpstreamUnavailableError and invalid input as InputError."""
+    """Log upstream failures as UpstreamUnavailableError and map ValueError to InputError."""
     try:
         yield
     except SearchError:
@@ -159,7 +159,6 @@ def us_today():
 
 
 def date_range(start, end):
-    """Validate a requested date range and return its days as ISO strings."""
     today = us_today()
     if start < today:
         raise ValueError(f"{start.isoformat()} has already passed; today is {today.isoformat()}.")
@@ -175,10 +174,6 @@ def date_range(start, end):
 
 
 def search_sort_key(distance, show_date, show_time, theatre_name, sort_order):
-    """Return a deterministic key for supported result sort orders.
-
-    Date and time digits concatenate into one integer, which negates for "latest".
-    """
     chronology = int(show_date.replace("-", "") + show_time.replace(":", ""))
     if sort_order == "nearest":
         return (distance, chronology, theatre_name)
@@ -188,7 +183,7 @@ def search_sort_key(distance, show_date, show_time, theatre_name, sort_order):
 
 
 def resolve_location(zip_code, lat, lon):
-    """Resolve location while preserving which field needs attention."""
+    """Resolve a location, tagging errors with code="location"."""
     try:
         return resolve_search_location(zip_code, lat, lon)
     except (ZipNotFoundError, NoZipCodeError, ValueError) as error:
@@ -264,7 +259,7 @@ def available_formats(area, movie_query):
 
 
 def location_movie_info(area, movie_query="", format_query=""):
-    """Return canonical live theatre, movie, and format values for agents."""
+    """Collect theatres, movies, and formats for the MCP discovery tool."""
     with upstream_errors("Could not load real theatre and movie data"):
         resolved = resolve_area(area)
         theatres = {}
@@ -364,7 +359,7 @@ SEAT_MAP_FAILED = object()
 
 
 class SeatCheck:
-    """Checks one (theatre, showtime) candidate's seat map: a match, None, or SEAT_MAP_FAILED."""
+    """Checks one showtime's seat map; returns a match dict, None, or SEAT_MAP_FAILED."""
 
     def __init__(self, adjacent_seats, selected_cells, exclude_accessible, *, include_layout=True):
         self.adjacent_seats = adjacent_seats

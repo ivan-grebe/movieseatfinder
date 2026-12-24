@@ -1,5 +1,3 @@
-"""Tests for search candidate scheduling, capping, validation, and upstream failure handling."""
-
 import threading
 import unittest
 from datetime import date
@@ -20,8 +18,6 @@ from tests.python.fandango_payloads import (
 
 
 def candidate_check(matching):
-    """Build a lightweight candidate checker where `matching(candidate)` decides matches."""
-
     def check(candidate):
         return {"candidate": candidate} if matching(candidate) else None
 
